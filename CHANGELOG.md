@@ -1,5 +1,8 @@
 # Changelog
 
+## Página de privacidade — 01/12/2026
+- Nova página pública `privacidade.html` (uso pessoal; acesso só a Drive, Planilhas e Agenda da própria conta; nada vendido, compartilhado ou guardado fora da conta Google). Teste: abrir o link no Safari.
+
 ## Revisar detalhada, empréstimos e anexos — 21/11/2026
 - **Revisar:** toque num item para ver o texto completo do banco e ajustar descrição, categoria, conta, pessoa e criar regra antes de lançar.
 - **Empréstimo:** nova categoria de entrada. Ao lançar ou aceitar um empréstimo, o app pede os dados da dívida (credor, parcela, parcelas que faltam, dia) e agenda as parcelas futuras. A entrada não conta como renda.

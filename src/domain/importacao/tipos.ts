@@ -34,9 +34,26 @@ export interface ArquivoLido {
   ignoradas: number;
 }
 
-export function extrairParcela(texto: string): { descricao: string; parcela?: { num: number; total: number } } {
-  const m = texto.match(/^(.*?)\s*-\s*Parcela\s+(\d{1,2})\s*\/\s*(\d{1,2})\s*$/i);
-  if (m) return { descricao: m[1].trim(), parcela: { num: Number(m[2]), total: Number(m[3]) } };
+/**
+ * Parcela no texto do banco: "Loja - Parcela 3/12", "Loja Parc 03/12",
+ * "Loja (03/12)". Com `solta` (só em cartão), também "Loja 3/12" no fim do
+ * texto. Só vale se 1 ≤ parcela ≤ total e 2 ≤ total ≤ 48 (DECISIONS D97).
+ */
+export function extrairParcela(texto: string, opcoes: { solta?: boolean } = {}): { descricao: string; parcela?: { num: number; total: number } } {
+  const padroes = [
+    /^(.*?)\s*-?\s*\bparc(?:ela)?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})\s*$/i,
+    /^(.*?)\s*\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)\s*$/,
+    ...(opcoes.solta ? [/^(.*?\S)\s+-?\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/] : []),
+  ];
+  for (const re of padroes) {
+    const m = texto.match(re);
+    if (!m) continue;
+    const num = Number(m[2]);
+    const total = Number(m[3]);
+    if (num >= 1 && num <= total && total >= 2 && total <= 48 && m[1].trim()) {
+      return { descricao: m[1].replace(/\s*-\s*$/, '').trim(), parcela: { num, total } };
+    }
+  }
   return { descricao: texto.trim() };
 }
 

@@ -7,6 +7,7 @@
 - **Dívidas:** credor, juros ao mês, valor para quitar, total parcelado, parcelas restantes e valor da parcela; selo controlada/descontrolada e total de parcelas por mês. Botão "Cadastrar dívida".
 - **Parcelas:** compras parceladas em aberto e quanto já está comprometido em cada um dos próximos 6 meses.
 - **Revisar › Caixa de entrada:** novo "Ordenar por" (data ou descrição). Toque em "Ver detalhes ›" num item para ver tipo, valor, data, de qual conta sai e/ou para qual entra, categoria, quem e de onde veio; dali dá para aceitar, ajustar ou descartar.
+- **Parcelas da fatura:** quando a fatura do cartão traz "Loja 3/12", o app junta com as parcelas anteriores da mesma compra e já projeta as parcelas 4 a 12 (previstas), uma em cada fatura futura. Elas aparecem em Fotografia › Parcelas e na fatura de cada mês. Isso vale também para o que já foi importado antes: basta abrir o app.
 - Teste: Fotografia › toque em "− Fixas" (abre o Extrato filtrado) › volte e veja Categorias, Dívidas e Parcelas. Depois Revisar › Caixa de entrada › "Ordenar por: Descrição" › "Ver detalhes ›" num item.
 
 ## Caixa de entrada: vários de uma vez e ajustar — 04/12/2026

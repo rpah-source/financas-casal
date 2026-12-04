@@ -29,6 +29,7 @@ import { lerTexto } from '../domain/importacao/texto';
 import { atualizarComImportado, conciliar } from '../domain/importacao/conciliacao';
 import { lancamentoDaCaixa, previaCaixa, type PreviaCaixa } from '../domain/importacao/caixa';
 import { regraCasa } from '../domain/regras';
+import { completarParcelasDaFatura } from '../domain/parcelasFatura';
 import { baixarParcelasPagas, criarDivida, type NovaDivida } from '../domain/dividas';
 import { CATEGORIA_EMPRESTIMO } from '../domain/categoriasPadrao';
 import { descricaoParaSegundoCerebro, nomeArquivoImportado, nomeComprovante } from '../domain/arquivos';
@@ -153,6 +154,7 @@ export class App {
       void this.prepararProjetosAreas();
       await this.gerarPrevistos();
       await this.sincronizarCartoes();
+      await this.completarParcelas();
       if (this.estado.modo === 'google' && this.estado.ids?.planilha) {
         await this.armazem.gravar(`base:${this.estado.ids.planilha}`, base).catch(() => {});
       }
@@ -511,6 +513,35 @@ export class App {
   }
 
   /**
+   * Parcelas vistas na fatura ("Loja 3/12", D97): junta as da mesma compra e
+   * cria as seguintes como previstas, uma em cada fatura futura.
+   */
+  async completarParcelas() {
+    const base = this.estado.base;
+    if (!base || !this.repo) return;
+    const r = completarParcelasDaFatura({
+      lancamentos: base.lancamentos, parcelamentos: base.parcelamentos, faturas: base.faturas,
+      contas: base.contas, parametros: base.parametros, hoje: this.estado.hoje,
+    });
+    if (!r.alterados.length && !r.novos.length) return;
+    const alt = new Map(r.alterados.map((l) => [l.id, l]));
+    this.set({
+      base: {
+        ...base,
+        faturas: [...base.faturas, ...r.faturasNovas],
+        parcelamentos: [...base.parcelamentos, ...r.parcelamentosNovos],
+        lancamentos: [...base.lancamentos.map((l) => alt.get(l.id) ?? l), ...r.novos],
+      },
+    });
+    await this.escrever(async () => {
+      if (r.faturasNovas.length) await this.repo!.inserir('Faturas', r.faturasNovas as unknown as Registro[]);
+      if (r.parcelamentosNovos.length) await this.repo!.inserir('Parcelamentos', r.parcelamentosNovos);
+      if (r.alterados.length) await this.repo!.atualizarVarios('Lancamentos', r.alterados as unknown as Registro[]);
+      if (r.novos.length) await this.repo!.inserir('Lancamentos', r.novos as unknown as Registro[]);
+    }).catch(() => {});
+  }
+
+  /**
    * Exclusão lógica (SPEC 5): nunca apaga a linha. Previsto de recorrência
    * vira "cancelado" (pulado), senão a recorrência o criaria de novo.
    * Parcela de compra parcelada: exclui a compra inteira (todas as parcelas).
@@ -755,6 +786,7 @@ export class App {
     const faturaId = l.tipo !== 'transferencia' ? ((imp?.fatura_id as string) || null) : null;
     const salvo = await this.lancar(l, { faturaId, regraId: previaCaixa(item, this.contextoCaixa()).regraId });
     await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: salvo.id }]);
+    if (salvo.parcela_num) await this.completarParcelas();
     return salvo;
   }
 
@@ -804,6 +836,7 @@ export class App {
       if (lote.length) await this.repo!.inserir('Lancamentos', lote as unknown as Registro[]);
     });
     await this.atualizarCaixa(aceitos);
+    if (lote.some((l) => l.parcela_num)) await this.completarParcelas();
     let transfOk = 0;
     for (const t of transferencias) {
       // Transferência sem a outra conta não entra: fica na lista para o usuário completar.

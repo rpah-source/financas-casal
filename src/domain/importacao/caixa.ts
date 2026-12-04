@@ -55,7 +55,7 @@ export function previaCaixa(item: RegistroGenerico, ctx: ContextoCaixa): PreviaC
   const parse = importado ? null : interpretarTexto(texto, { contas: ativas, pessoas: ctx.pessoas, hoje: ctx.hoje });
   const contaItem = acharConta(String(item.conta_id || item.conta || ''), ctx.contas);
   const conta = contaItem ?? ativas.find((c) => c.id === parse?.contaId);
-  const descBase = importado ? extrairParcela(texto).descricao : parse?.descricao || texto;
+  const descBase = importado ? extrairParcela(texto, { solta: conta?.tipo === 'cartao' }).descricao : parse?.descricao || texto;
   const sugerido = String(item.tipo_sugerido || '');
   const emprestimo = sugerido === 'emprestimo';
   const entrada = sugerido === 'transferencia_entrada';
@@ -129,7 +129,8 @@ export function lancamentoDaCaixa(item: RegistroGenerico, ctx: ContextoCaixa, aj
     },
     { contas: ctx.contas, categorias: ctx.categorias, hoje: ctx.hoje, agoraISO: ctx.agoraISO },
   );
-  const parcela = extrairParcela(String(item.texto ?? '')).parcela ?? parcelaEntreParenteses(String(item.texto ?? ''));
+  const noCartao = ctx.contas.find((c) => c.id === p.contaId)?.tipo === 'cartao';
+  const parcela = extrairParcela(String(item.texto ?? ''), { solta: noCartao }).parcela ?? parcelaEntreParenteses(String(item.texto ?? ''));
   return {
     ...l,
     descricao_original: importado ? String(item.descricao_original || item.texto || '') : l.descricao_original,

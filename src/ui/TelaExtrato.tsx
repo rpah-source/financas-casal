@@ -8,7 +8,7 @@ import { DetalheLancamento } from './DetalheLancamento';
 import { NOME_NATUREZA, NOME_ORIGEM, NOME_STATUS, nomePessoa, PontoStatus, useToast } from './comum';
 import { useApp } from './useApp';
 
-const CHAVE_FILTROS = 'fc.filtros';
+export const CHAVE_FILTROS = 'fc.filtros';
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 function lerFiltros(mesAtual: string): FiltroExtrato {
@@ -54,6 +54,7 @@ export function TelaExtrato({ importar }: { importar: () => void }) {
   const { ano, mes } = partesData(`${filtro.mes}-01`);
 
   const ativos: string[] = [];
+  if (filtro.tipo) ativos.push(({ despesa: 'gastos', receita: 'entradas', transferencia: 'transferências', ajuste: 'ajustes' } as const)[filtro.tipo]);
   if (filtro.quem) ativos.push(nomePessoa(filtro.quem, pessoas));
   if (filtro.contaId) ativos.push(contaPorId.get(filtro.contaId)?.nome ?? 'conta');
   if (filtro.categoria) ativos.push(filtro.categoria);

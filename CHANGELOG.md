@@ -1,5 +1,14 @@
 # Changelog
 
+## M6 · Fotografia do mês — 04/12/2026
+**O que dá para testar no celular**
+- **Fotografia › Mês:** "Fotografia X% pronta", o bloco "Como o mês se divide" (entradas, cada tipo de gasto, margem e resultado), com realizado e quanto falta. **Toque numa linha** para abrir o Extrato só com aqueles lançamentos. Abaixo: semanada sugerida (com a conta), fixas por item e projetos/sonhos.
+- **Categorias:** ranking do mês com barras, comparação com a média dos meses anteriores e filtro por pessoa. Tocar numa categoria abre o Extrato filtrado.
+- **Dívidas:** credor, juros ao mês, valor para quitar, total parcelado, parcelas restantes e valor da parcela; selo controlada/descontrolada e total de parcelas por mês. Botão "Cadastrar dívida".
+- **Parcelas:** compras parceladas em aberto e quanto já está comprometido em cada um dos próximos 6 meses.
+- **Revisar › Caixa de entrada:** novo "Ordenar por" (data ou descrição). Toque em "Ver detalhes ›" num item para ver tipo, valor, data, de qual conta sai e/ou para qual entra, categoria, quem e de onde veio; dali dá para aceitar, ajustar ou descartar.
+- Teste: Fotografia › toque em "− Fixas" (abre o Extrato filtrado) › volte e veja Categorias, Dívidas e Parcelas. Depois Revisar › Caixa de entrada › "Ordenar por: Descrição" › "Ver detalhes ›" num item.
+
 ## Caixa de entrada: vários de uma vez e ajustar — 04/12/2026
 - Na **Caixa de entrada** (Revisar): marque os itens e toque em "Aceitar selecionados". Os que parecem já lançados ou estão sem valor/conta ficam para você conferir.
 - **Ajustar** em cada item: tipo, valor, data, nome, categoria, conta e quem antes de lançar.

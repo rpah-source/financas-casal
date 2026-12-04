@@ -147,3 +147,31 @@ function parcelaEntreParenteses(t: string) {
   const m = t.match(/\((\d{2})\/(\d{2})\)\s*$/);
   return m ? { num: Number(m[1]), total: Number(m[2]) } : undefined;
 }
+
+/** Ordem dos itens na revisão: pela data do lançamento ou pela descrição. */
+export type OrdemCaixa = 'recentes' | 'antigos' | 'descricao';
+
+/**
+ * Ordena os itens da caixa de entrada (pedido do usuário, 04/12/2026).
+ * Empates: data → descrição; descrição → data mais recente. Por último, a
+ * ordem de chegada (`recebido_em`), para a lista não "pular" entre aberturas.
+ */
+export function ordenarCaixa<T extends RegistroGenerico>(
+  itens: T[],
+  previa: (item: T) => { data: DataISO; descricao: string },
+  ordem: OrdemCaixa,
+): T[] {
+  const comChave = itens.map((item, i) => {
+    const p = previa(item);
+    return { item, i, data: p.data || '', desc: normalizar(p.descricao || String(item.texto ?? '')), recebido: String(item.recebido_em ?? '') };
+  });
+  comChave.sort((a, b) => {
+    const porData = a.data.localeCompare(b.data);
+    const porDesc = a.desc.localeCompare(b.desc, 'pt-BR');
+    let r: number;
+    if (ordem === 'descricao') r = porDesc || -porData;
+    else r = (ordem === 'recentes' ? -porData : porData) || porDesc;
+    return r || a.recebido.localeCompare(b.recebido) || a.i - b.i;
+  });
+  return comChave.map((c) => c.item);
+}

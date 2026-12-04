@@ -65,7 +65,7 @@ export function FormDivida({ emprestimo, fechar }: { emprestimo?: Lancamento | n
   );
 
   return (
-    <Folha titulo="Dívida deste empréstimo" fechar={fechar}>
+    <Folha titulo={emprestimo ? 'Dívida deste empréstimo' : 'Nova dívida'} fechar={fechar}>
       {emprestimo && (
         <p class="discreto">Empréstimo recebido: {formatarBRL(emprestimo.valor)} em {emprestimo.data_competencia.split('-').reverse().join('/')}. Ele entra no saldo, mas não conta como renda.</p>
       )}

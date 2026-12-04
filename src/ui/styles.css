@@ -566,3 +566,34 @@ button.fatura > span { display: block; }
 .linha-selecao { display: flex; justify-content: space-between; align-items: center; }
 .linha-selecao .botao-link { margin-left: auto; }
 .barra-selecao .botao-link { white-space: nowrap; }
+
+/* M6: Fotografia */
+.segmentos.segmentos-4 { grid-template-columns: repeat(4, 1fr); margin-bottom: 12px; }
+.segmentos.segmentos-4 button { font-size: 14px; padding: 0 2px; }
+.lista-blocos, .lista-barras { list-style: none; margin: 0 0 8px; padding: 0; font-variant-numeric: tabular-nums; }
+.lista-blocos > li, .lista-barras > li { border-bottom: 1px solid var(--borda); }
+.lista-blocos > li:last-child, .lista-barras > li:last-child { border-bottom: 0; }
+.lista-barras > li { padding: 8px 0; }
+.lista-barras > li:has(> .linha-bloco) { padding: 0; }
+.linha-bloco {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; min-height: 44px; padding: 10px 0;
+  background: none; border: 0; text-align: left; color: inherit; font: inherit; cursor: pointer;
+}
+.linha-bloco-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.linha-bloco-topo > span:last-child { white-space: nowrap; font-weight: 600; }
+.linha-bloco-fixa { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; }
+.linha-bloco-fixa.total { border-top: 1px dashed var(--borda); font-weight: 700; }
+.barra.barra-fina { height: 6px; display: block; margin: 2px 0; }
+.selo-atencao { color: var(--atencao); background: var(--atencao-fundo); }
+.cartao.quitada { opacity: 0.7; }
+.cartao-sugerida > summary { display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+
+/* Caixa de entrada: ordenar e ver detalhes */
+.ordenar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 8px; }
+.ordenar select { min-height: 44px; font: inherit; border: 1px solid var(--borda); border-radius: 10px; background: #fff; padding: 0 10px; }
+.botao-detalhes { display: block; width: 100%; min-height: 44px; padding: 4px 0; background: none; border: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.botao-detalhes .ver-mais { color: var(--destaque); font-size: 14px; font-weight: 600; }
+.lista-detalhes { margin: 0 0 12px; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; }
+.lista-detalhes dt { color: var(--texto-suave); font-size: 14px; }
+.lista-detalhes dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.linha-bloco .detalhe-linha, .lista-barras .detalhe-linha { white-space: normal; overflow: visible; text-overflow: clip; }

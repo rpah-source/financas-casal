@@ -41,7 +41,9 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
     );
   }
 
-  const semanada = lerParametroNumero(base.parametros, 'semanada.valor', hoje, 0);
+  const foto = fotografiaDoMes({ mes: hoje.slice(0, 7), lancamentos: base.lancamentos, recorrencias: base.recorrencias, parametros: base.parametros });
+  // Modo "sugerida" (SPEC 9.3): a semanada vem da Fotografia do mês.
+  const semanada = foto.modoSemanada === 'sugerida' ? foto.semanada : lerParametroNumero(base.parametros, 'semanada.valor', hoje, 0);
   const cortes = lerParametro(base.parametros, 'semana.cortes', hoje) || CORTES_PADRAO;
   const janela = lerParametroNumero(base.parametros, 'conciliacao.janela_dias', hoje, 5);
   const r = resumoSemana(base.lancamentos, hoje, semanada, cortes);
@@ -78,15 +80,20 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
     .map(({ fatura, cartao }) => ({ fatura, cartao, valor: totalFatura(fatura, base.lancamentos).total - pagamentosDaFatura(fatura, base.lancamentos) }))
     .filter((x) => x.valor > 0);
 
-  const foto = fotografiaDoMes({ mes: hoje.slice(0, 7), lancamentos: base.lancamentos, recorrencias: base.recorrencias, parametros: base.parametros });
-
   return (
     <section>
       <h1 class="titulo-tela">
         Semana {r.semana.numero} · {ini.dia} a {fim.dia} {nomeMesCurto(fim.mes)}
       </h1>
 
-      {semanada <= 0 && (
+      {semanada <= 0 && foto.modoSemanada === 'sugerida' && (
+        <div class="cartao">
+          <p><strong>A semanada sugerida deu R$ 0.</strong></p>
+          <p class="discreto">Os compromissos do mês já passam das entradas.</p>
+          <button type="button" class="botao-link" onClick={() => irPara('fotografia')}>Veja a Fotografia</button>
+        </div>
+      )}
+      {semanada <= 0 && foto.modoSemanada !== 'sugerida' && (
         <div class="cartao">
           <p><strong>A semanada ainda não foi definida.</strong></p>
           <p class="discreto">
@@ -122,7 +129,7 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
         </button>
         {mostrarConta && (
           <div class="conta-passo-a-passo">
-            <p><strong>Semanada:</strong> {formatarBRL(r.semanada)} (valor por semana definido nos Ajustes).</p>
+            <p><strong>Semanada:</strong> {formatarBRL(r.semanada)} ({foto.modoSemanada === 'sugerida' ? 'sugerida pela Fotografia do mês' : 'valor por semana definido nos Ajustes'}).</p>
             <p><strong>Gastos do dia a dia de {ddmm(r.semana.inicio)} a {ddmm(r.semana.fim)}:</strong></p>
             <ul class="lista-conta">
               {daSemana.map((l) => (

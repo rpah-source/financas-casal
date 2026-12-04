@@ -1,10 +1,12 @@
-import type { DataISO, Lancamento, Natureza, Origem, Pessoa, StatusLancamento } from './types';
+import type { DataISO, Lancamento, Natureza, Origem, Pessoa, StatusLancamento, TipoLancamento } from './types';
 import { normalizar } from './valores';
 
 /** Filtros do Extrato (SPEC 10.3). Vazio = não filtra. */
 export interface FiltroExtrato {
   mes: string; // AAAA-MM
   busca?: string;
+  /** Usado pela Fotografia ("Entradas" abre só as receitas). */
+  tipo?: TipoLancamento | '';
   quem?: Pessoa | '';
   contaId?: string;
   categoria?: string;
@@ -20,6 +22,7 @@ export function filtrarLancamentos(lancs: Lancamento[], f: FiltroExtrato): Lanca
   return lancs
     .filter((l) => !l.excluido)
     .filter((l) => l.data_competencia.startsWith(f.mes))
+    .filter((l) => !f.tipo || l.tipo === f.tipo)
     .filter((l) => !f.quem || l.quem === f.quem)
     .filter((l) => !f.contaId || l.conta_id === f.contaId || l.conta_destino_id === f.contaId)
     .filter((l) => !f.categoria || l.categoria === f.categoria)

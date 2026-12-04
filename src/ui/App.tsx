@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { App as Controlador } from '../app/estado';
 import { registrarServiceWorker } from '../pwa/registerSW';
 import { BarraInferior, type Aba } from './BarraInferior';
-import { EmBreve } from './EmBreve';
 import { AvisoToast, ContextoToast, type Toast } from './comum';
-import { TelaExtrato } from './TelaExtrato';
+import { CHAVE_FILTROS, TelaExtrato } from './TelaExtrato';
+import { TelaFotografia } from './TelaFotografia';
+import type { FiltroExtrato } from '../domain/filtros';
 import { TelaLancar } from './TelaLancar';
 import { TelaRevisar } from './TelaRevisar';
 import { TelaImportar } from './TelaImportar';
@@ -57,6 +58,16 @@ function Casca() {
     window.scrollTo(0, 0);
   }
 
+  /** Abre o Extrato já filtrado (ex.: uma linha da Fotografia). */
+  function abrirExtrato(f: FiltroExtrato) {
+    try {
+      localStorage.setItem(CHAVE_FILTROS, JSON.stringify(f));
+    } catch {
+      // sem persistência: o Extrato abre com o filtro salvo antes
+    }
+    irPara('extrato');
+  }
+
   return (
     <ContextoToast.Provider value={setToast}>
     <div class="app">
@@ -91,7 +102,7 @@ function Casca() {
         {aba === 'importar' && <TelaImportar aoTerminar={() => irPara('revisar')} voltar={() => irPara('revisar')} />}
         {aba === 'extrato' && <TelaExtrato importar={() => irPara('importar')} />}
         {aba === 'lancar' && <TelaLancar aoTerminar={() => irPara(anterior)} />}
-        {aba === 'fotografia' && <EmBreve titulo="Fotografia do mês" marco="M6" texto="Aqui vai aparecer o retrato do mês: quanto entra, quanto sai em cada tipo de gasto e como o mês deve fechar." />}
+        {aba === 'fotografia' && <TelaFotografia abrirExtrato={abrirExtrato} />}
         {aba === 'ajustes' && <TelaAjustes />}
       </main>
       <AvisoToast toast={toast} fechar={() => setToast(null)} />

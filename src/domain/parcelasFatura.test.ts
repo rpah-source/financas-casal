@@ -74,7 +74,7 @@ describe('completar parcelas vistas na fatura', () => {
     expect(r.novos[8].data_caixa).toBe('2027-09-06');
     expect(r.faturasNovas).toHaveLength(9);
     // A aba Parcelas da Fotografia passa a mostrar a compra.
-    const lancs = [...[p3].map((l) => ({ ...l, parcelamento_id: par.id })), ...r.novos];
+    const lancs = [...[p3].map((l) => ({ ...l, parcelamento_id: String(par.id) })), ...r.novos];
     const ativos = parcelamentosAtivos({ lancamentos: lancs, parcelamentos: r.parcelamentosNovos, hoje: '2026-12-04' });
     expect(ativos.compras[0]).toMatchObject({ parcelas: 12, restantes: 12, valorRestante: 1000 });
     expect(ativos.porMes).toEqual([100, 100, 100, 100, 100, 100]);
@@ -94,7 +94,7 @@ describe('completar parcelas vistas na fatura', () => {
     const p3 = parcela(3, 12, '2026-12');
     const fats = [fatura('2026-12')];
     const r1 = rodar([p3], fats);
-    const tudo = [{ ...p3, parcelamento_id: r1.parcelamentosNovos[0].id }, ...r1.novos];
+    const tudo = [{ ...p3, parcelamento_id: String(r1.parcelamentosNovos[0].id) }, ...r1.novos];
     const r2 = completarParcelasDaFatura({ lancamentos: tudo, parcelamentos: r1.parcelamentosNovos, faturas: [...fats, ...r1.faturasNovas], contas, parametros, hoje: '2026-12-04' });
     expect(r2).toEqual({ alterados: [], novos: [], parcelamentosNovos: [], faturasNovas: [] });
   });

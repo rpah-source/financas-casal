@@ -128,7 +128,7 @@ export function lerCSV(linhas: string[][], perfil: PerfilCSV): ArquivoLido {
       valor: Math.abs(v),
       sentido: saida ? 'saida' : 'entrada',
       fitid: iId >= 0 ? l[iId] || undefined : undefined,
-      parcela: extrairParcela(descricao).parcela,
+      parcela: extrairParcela(descricao, { solta: perfil.tipoConta === 'cartao' }).parcela,
     });
   }
   const datas = lidas.map((l) => l.data).sort();

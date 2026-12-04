@@ -9,7 +9,10 @@ describe('planilha de demonstração', () => {
     const hoje = '2026-11-19';
     const base = await new RepositorioPlanilha(new MemoriaTabelas(planilhaDemo(hoje))).carregar(hoje);
     expect(base.problemas).toEqual([]);
-    expect(base.lancamentos).toHaveLength(gerarDadosDemo(hoje).lancamentos.length);
+    // + 3 parcelas da compra parcelada fictícia.
+    expect(base.lancamentos).toHaveLength(gerarDadosDemo(hoje).lancamentos.length + 3);
+    expect(base.dividas).toHaveLength(1);
+    expect(new Set(base.lancamentos.filter((l) => l.parcelamento_id).map((l) => l.fatura_id)).size).toBe(3);
     expect(base.contas.find((c) => c.id === 'cta_demo_azul')?.apelidos).toEqual(['azul', 'pix']);
   });
 });

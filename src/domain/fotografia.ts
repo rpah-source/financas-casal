@@ -5,8 +5,8 @@ import { CORTES_PADRAO, semanasDoMes } from './semana';
 import type { Lancamento, Natureza, Parametro, RegistroGenerico } from './types';
 
 /**
- * Fotografia do mês, visão por competência (SPEC 9.2). Aqui só as contas;
- * a tela vem no M6. A tela Semana usa o resultado projetado (SPEC 9.5).
+ * Fotografia do mês, visão por competência (SPEC 9.2) e semanada sugerida
+ * (SPEC 9.3). A tela Semana usa o resultado projetado (SPEC 9.5).
  */
 export interface Bloco {
   realizado: number;
@@ -26,6 +26,27 @@ export interface Fotografia {
   margem: number;
   resultado: number;
   completude: { pct: number; faltam: string[] };
+  semanas: number;
+  /** Semanada usada na projeção: a manual ou a sugerida (`semanada.modo`). */
+  semanada: number;
+  modoSemanada: 'manual' | 'sugerida';
+  sugerida: SemanadaSugerida;
+}
+
+/** SPEC 9.3: V = E ÷ (1 + m) − F; semanada = V ÷ semanas, para baixo em múltiplos de R$ 10. */
+export interface SemanadaSugerida {
+  valor: number;
+  entradas: number;
+  compromissos: number; // F = fixas + dívidas + sazonais (no mês + provisão) + sonhos
+  variaveisDoMes: number; // V
+  semanas: number;
+  margemPct: number;
+}
+
+export function calcularSemanadaSugerida(entradas: number, compromissos: number, margemPct: number, semanas: number): SemanadaSugerida {
+  const v = Math.round((entradas / (1 + margemPct / 100) - compromissos) * 100) / 100;
+  const valor = v > 0 && semanas > 0 ? Math.floor(v / semanas / 10) * 10 : 0;
+  return { valor, entradas, compromissos, variaveisDoMes: v, semanas, margemPct };
 }
 
 const vazio = (): Bloco => ({ realizado: 0, falta: 0, total: 0 });
@@ -66,11 +87,8 @@ export function fotografiaDoMes(p: {
     }
   }
 
-  // Variáveis na projeção: o maior entre o real e a semanada × semanas.
   const cortes = lerParametro(p.parametros, 'semana.cortes', fim) || CORTES_PADRAO;
-  const semanada = lerParametroNumero(p.parametros, 'semanada.valor', fim, 0);
-  const pelaSemanada = cent(semanada) * semanasDoMes(ano, mes, cortes).length;
-  const projecaoVar = Math.max(variavelReal, pelaSemanada);
+  const semanas = semanasDoMes(ano, mes, cortes).length;
 
   // Sazonais: provisão de 1/12 do que é sazonal nos próximos 12 meses.
   const fim12 = ultimoDiaAntes(ano + 1, mes);
@@ -89,6 +107,16 @@ export function fotografiaDoMes(p: {
   const noMes = blocos.sazonal.total;
 
   const margemPct = lerParametroNumero(p.parametros, 'margem.pct', fim, 15);
+
+  // Semanada sugerida (9.3): não depende das variáveis, então vem antes da projeção.
+  const compromissos = blocos.fixa.total + blocos.divida.total + noMes + provisao + blocos.sonho.total;
+  const sugerida = calcularSemanadaSugerida(blocos.entradas.total / 100, compromissos / 100, margemPct, semanas);
+  const modoSemanada = lerParametro(p.parametros, 'semanada.modo', fim) === 'sugerida' ? 'sugerida' : 'manual';
+  const semanada = modoSemanada === 'sugerida' ? sugerida.valor : lerParametroNumero(p.parametros, 'semanada.valor', fim, 0);
+
+  // Variáveis na projeção: o maior entre o real e a semanada × semanas.
+  const pelaSemanada = cent(semanada) * semanas;
+  const projecaoVar = Math.max(variavelReal, pelaSemanada);
   const gastos = blocos.fixa.total + projecaoVar + noMes + provisao + blocos.divida.total + blocos.sonho.total;
   const margem = Math.round((gastos * margemPct) / 100);
   const resultado = blocos.entradas.total - gastos - margem;
@@ -118,6 +146,10 @@ export function fotografiaDoMes(p: {
     margem: margem / 100,
     resultado: resultado / 100,
     completude: { pct: Math.round((feitos / checks.length) * 100), faltam: checks.filter(([, ok]) => !ok).map(([n]) => n) },
+    semanas,
+    semanada,
+    modoSemanada,
+    sugerida,
   };
 }
 

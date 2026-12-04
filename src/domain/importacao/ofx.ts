@@ -29,7 +29,7 @@ export function lerOFX(texto: string): ArquivoLido {
       ignoradas++;
       continue;
     }
-    const { parcela } = extrairParcela(memo);
+    const { parcela } = extrairParcela(memo, { solta: cartao });
     linhas.push({
       data: d,
       descricao: memo,

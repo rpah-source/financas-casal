@@ -9,12 +9,23 @@ import type { Lancamento, RegistroGenerico } from '../domain/types';
 import { EscolherCategoria, Folha, useToast } from './comum';
 import { FormDivida } from './Divida';
 import { lerPessoas } from '../domain/parametros';
-import type { PreviaCaixa } from '../domain/importacao/caixa';
+import { ordenarCaixa, type OrdemCaixa, type PreviaCaixa } from '../domain/importacao/caixa';
 import { nomeFatura } from './Fatura';
 import { DetalheLancamento } from './DetalheLancamento';
 import { useApp } from './useApp';
 
 const CHAVE_MANTIDOS = 'fc.mantidos';
+const CHAVE_ORDEM = 'fc.ordem_caixa';
+const ORDENS: Array<[OrdemCaixa, string]> = [['recentes', 'Data: mais recentes primeiro'], ['antigos', 'Data: mais antigos primeiro'], ['descricao', 'Descrição (A–Z)']];
+function lerOrdem(): OrdemCaixa {
+  try {
+    const o = localStorage.getItem(CHAVE_ORDEM);
+    if (ORDENS.some(([v]) => v === o)) return o as OrdemCaixa;
+  } catch {
+    // sem preferência salva
+  }
+  return 'recentes';
+}
 function lerMantidos(): Set<string> {
   try {
     return new Set(JSON.parse(localStorage.getItem(CHAVE_MANTIDOS) ?? '[]'));
@@ -39,6 +50,16 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   const [dividaDe, setDividaDe] = useState<Lancamento | null>(null);
   const [ajustando, setAjustando] = useState<RegistroGenerico | null>(null);
   const [editandoVencido, setEditandoVencido] = useState<Lancamento | null>(null);
+  const [detalhe, setDetalhe] = useState<RegistroGenerico | null>(null);
+  const [ordem, setOrdemBruta] = useState<OrdemCaixa>(lerOrdem);
+  const setOrdem = (o: OrdemCaixa) => {
+    setOrdemBruta(o);
+    try {
+      localStorage.setItem(CHAVE_ORDEM, o);
+    } catch {
+      // sem persistência
+    }
+  };
   const selSug = useSelecao();
   const selNovos = useSelecao();
   const selVenc = useSelecao();
@@ -49,8 +70,9 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   const vencidos = previstosVencidos(base.lancamentos, hoje, janela);
   const pendentes = base.caixaEntrada.filter((c) => (c.status ?? 'novo') === 'novo' && !c.excluido);
   const sugestoes = pendentes.filter((c) => c.fonte === 'importacao' && c.lancamento_id);
-  const novos = pendentes.filter((c) => c.fonte === 'importacao' && !c.lancamento_id);
-  const externos = pendentes.filter((c) => c.fonte !== 'importacao');
+  const ordenar = (itens: RegistroGenerico[]) => ordenarCaixa(itens, (i) => app.previaCaixa(i), ordem);
+  const novos = ordenar(pendentes.filter((c) => c.fonte === 'importacao' && !c.lancamento_id));
+  const externos = ordenar(pendentes.filter((c) => c.fonte !== 'importacao'));
   const conta = (id: unknown) => base.contas.find((c) => c.id === id);
   const lanc = (id: unknown) => base.lancamentos.find((l) => l.id === id);
 
@@ -159,6 +181,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             })}>Aceitar todos</button>
           </div>
           <p class="discreto">Toque no nome de um item para ver tudo e ajustar antes de lançar.</p>
+          {novos.length > 1 && <SeletorOrdem ordem={ordem} mudar={setOrdem} id="ord-novos" />}
           <BarraSelecao sel={selNovos} ids={novos.map((i) => String(i.id))} rotulo="Aceitar" ocupado={ocupado}
             executar={(ids) => rodar(async () => {
               const escolhidos = novos.filter((i) => ids.has(String(i.id)));
@@ -241,6 +264,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
       {externos.length > 0 && (
         <>
           <h2 class="titulo-dia">Caixa de entrada ({externos.length})</h2>
+          {externos.length > 1 && <SeletorOrdem ordem={ordem} mudar={setOrdem} id="ord-caixa" />}
           <BarraSelecao sel={selExt} ids={externos.map((i) => String(i.id))} rotulo="Aceitar" ocupado={ocupado}
             executar={(ids) => rodar(async () => {
               const escolhidos = externos.filter((i) => ids.has(String(i.id)));
@@ -255,7 +279,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
               ].filter(Boolean);
               toast({ texto: `${aceitos(n)}${avisos.length ? ` · ${avisos.join(' · ')}` : ''}` });
             })} />
-          {externos.map((item) => <ItemExterno key={String(item.id)} item={item} ocupado={ocupado} rodar={rodar} sel={selExt} ajustar={() => setAberto(item)} />)}
+          {externos.map((item) => <ItemExterno key={String(item.id)} item={item} ocupado={ocupado} rodar={rodar} sel={selExt} ajustar={() => setAberto(item)} detalhar={() => setDetalhe(item)} />)}
         </>
       )}
 
@@ -267,6 +291,14 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             setAberto(null);
             if (app.previaCaixa(aberto).emprestimo || l.categoria === 'Empréstimo') setDividaDe(l);
           }}
+        />
+      )}
+      {detalhe && (
+        <FolhaDetalheCaixa
+          item={detalhe}
+          fechar={() => setDetalhe(null)}
+          ajustar={() => { setAberto(detalhe); setDetalhe(null); }}
+          rodar={rodar}
         />
       )}
       {ajustando && <FolhaSugestao item={ajustando} fechar={() => setAjustando(null)} />}
@@ -344,7 +376,7 @@ function ItemNovo({ item, ocupado, sel, categorizar, aceitar, descartar, abrir }
   );
 }
 
-function ItemExterno({ item, ocupado, rodar, sel, ajustar }: { item: RegistroGenerico; ocupado: boolean; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; sel: Selecao; ajustar: () => void }) {
+function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: RegistroGenerico; ocupado: boolean; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; sel: Selecao; ajustar: () => void; detalhar: () => void }) {
   const [{ base }, app] = useApp();
   const p = app.previaCaixa(item);
   const [contaId, setContaId] = useState(p.contaId ?? '');
@@ -355,7 +387,10 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar }: { item: RegistroGen
         <CaixaSelecao sel={sel} id={String(item.id)} rotulo={String(item.texto)} />
         <button type="button" class="botao-link" onClick={ajustar}>Ajustar</button>
       </div>
-      <p><strong>{String(item.texto)}</strong> <span class="discreto">({String(item.fonte || 'externo')})</span></p>
+      <button type="button" class="botao-detalhes" onClick={detalhar} aria-label={`Ver detalhes de ${String(item.texto)}`}>
+        <strong>{String(item.texto)}</strong> <span class="discreto">({String(item.fonte || 'externo')})</span>{' '}
+        <span class="ver-mais">Ver detalhes ›</span>
+      </button>
       {parecido && (
         <div class="cartao pergunta">
           <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
@@ -366,7 +401,7 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar }: { item: RegistroGen
         </div>
       )}
       <p class="discreto">
-        Entendi: {p.valor ? formatarBRL(p.valor) : 'sem valor'} · {ddmm(p.data)} · {p.descricao}
+        Entendi: {nomeTipoPrevia(p)} · {p.valor ? formatarBRL(p.valor) : 'sem valor'} · {ddmm(p.data)} · {p.descricao}
         {p.categoria ? ` · ${p.categoria}${p.subcategoria ? ` › ${p.subcategoria}` : ''}` : ''}
       </p>
       {!p.contaId && (
@@ -678,3 +713,91 @@ function FolhaSugestao({ item, fechar }: { item: RegistroGenerico; fechar: () =>
 }
 
 const aceitos = (n: number) => (n === 1 ? '1 lançamento aceito' : `${n} lançamentos aceitos`);
+
+function nomeTipoPrevia(p: PreviaCaixa): string {
+  if (p.emprestimo) return 'Empréstimo recebido';
+  return p.tipo === 'receita' ? 'Entrada' : p.tipo === 'transferencia' ? 'Transferência' : p.tipo === 'ajuste' ? 'Ajuste' : 'Gasto';
+}
+
+/** Escolha da ordem da lista: pela data do lançamento ou pela descrição. */
+function SeletorOrdem({ ordem, mudar, id }: { ordem: OrdemCaixa; mudar: (o: OrdemCaixa) => void; id: string }) {
+  return (
+    <div class="ordenar">
+      <label for={id} class="discreto">Ordenar por</label>
+      <select id={id} value={ordem} onChange={(e) => mudar((e.target as HTMLSelectElement).value as OrdemCaixa)}>
+        {ORDENS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function quandoChegou(v: unknown): string {
+  const t = String(v ?? '');
+  const d = new Date(t);
+  if (!t || Number.isNaN(d.getTime())) return t || '—';
+  return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Detalhes de um item da caixa de entrada (pedido do usuário, 04/12/2026):
+ * o que o app entendeu (tipo, valor, data, contas de saída e entrada,
+ * categoria, quem) e como o item chegou, antes de aceitar, ajustar ou descartar.
+ */
+function FolhaDetalheCaixa({ item, fechar, ajustar, rodar }: { item: RegistroGenerico; fechar: () => void; ajustar: () => void; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void> }) {
+  const [{ base, hoje }, app] = useApp();
+  const p = app.previaCaixa(item);
+  const pessoas = lerPessoas(base!.parametros, hoje);
+  const nome = (id: string | null) => (id ? base!.contas.find((c) => c.id === id)?.nome ?? id : null);
+  const falta = <span class="atencao-texto">falta escolher</span>;
+  const transf = p.tipo === 'transferencia';
+  const parecido = app.lancamentoParecido(item, p.contaId);
+  const doc = String(item.doc ?? '');
+  const docSeguro = /^https:\/\//i.test(doc);
+  const original = String(item.descricao_original ?? '');
+  const podeAceitar = Boolean(p.valor) && Boolean(p.contaId) && (!transf || Boolean(p.contaDestinoId));
+  const linhas: Array<[string, preact.ComponentChildren]> = [
+    ['Tipo', nomeTipoPrevia(p)],
+    ['Valor', p.valor ? formatarBRL(p.valor) : <span class="atencao-texto">sem valor</span>],
+    ['Data do lançamento', ddmm(p.data) + '/' + p.data.slice(0, 4)],
+    ['Descrição no app', p.descricao || '—'],
+  ];
+  if (transf) {
+    linhas.push(['Sai de', nome(p.contaId) ?? falta], ['Vai para', nome(p.contaDestinoId) ?? falta]);
+  } else {
+    linhas.push(
+      [p.tipo === 'receita' ? 'Entra em' : 'Sai de', nome(p.contaId) ?? falta],
+      ['Categoria', p.categoria ? `${p.categoria}${p.subcategoria ? ` › ${p.subcategoria}` : ''}` : '—'],
+    );
+  }
+  linhas.push(['Quem', p.quem === 'casal' ? 'Casal' : pessoas[p.quem]]);
+  if (p.regraId) linhas.push(['Categoria veio de', 'uma regra (de-para)']);
+  linhas.push(['Fonte', String(item.fonte || 'externo')], ['Chegou em', quandoChegou(item.recebido_em)]);
+  if (original && original !== String(item.texto)) linhas.push(['Texto original', original]);
+
+  return (
+    <Folha titulo="Detalhes do item" fechar={fechar}>
+      <div class="cartao">
+        <p class="discreto">Como chegou</p>
+        <p><strong>{String(item.texto)}</strong></p>
+      </div>
+      <dl class="lista-detalhes">
+        {linhas.map(([r, v]) => [<dt key={`t-${r}`}>{r}</dt>, <dd key={`d-${r}`}>{v}</dd>])}
+        {doc && (
+          [<dt key="t-doc">Comprovante</dt>,
+          <dd key="d-doc">{docSeguro ? <a href={doc} target="_blank" rel="noopener noreferrer">Abrir no Drive</a> : doc}</dd>]
+        )}
+      </dl>
+      {p.emprestimo && <p class="discreto">Empréstimo: entra no saldo, não conta como renda. Depois de lançar, o app pergunta as parcelas.</p>}
+      {parecido && (
+        <div class="cartao pergunta">
+          <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
+          <button type="button" class="botao-primario" onClick={() => { void rodar(() => app.vincularCaixa(item, parecido), item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado'); fechar(); }}>É esse (não lançar de novo)</button>
+        </div>
+      )}
+      {!podeAceitar && <p class="discreto">Para lançar, complete o que falta em Ajustar.</p>}
+      <button type="button" class="botao-primario" disabled={!podeAceitar} onClick={() => { void rodar(() => app.aceitarCaixa(item, {}), 'Lançado'); fechar(); }}>Aceitar como está</button>
+      <button type="button" class="botao-secundario" onClick={ajustar}>Ajustar antes de lançar</button>
+      <button type="button" class="botao-secundario" onClick={() => { void rodar(() => app.descartarCaixa(item), 'Descartado'); fechar(); }}>Descartar</button>
+    </Folha>
+  );
+}

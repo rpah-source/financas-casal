@@ -42,6 +42,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   const selSug = useSelecao();
   const selNovos = useSelecao();
   const selVenc = useSelecao();
+  const selExt = useSelecao();
   if (!base) return <p class="discreto">Carregando…</p>;
 
   const janela = lerParametroNumero(base.parametros, 'conciliacao.janela_dias', hoje, 5);
@@ -123,7 +124,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             executar={(ids) => rodar(async () => {
               const n = await app.confirmarVarias(sugestoes.filter((s) => ids.has(String(s.id))));
               selSug.limpar();
-              toast({ texto: `${n} confirmados` });
+              toast({ texto: n === 1 ? '1 confirmado' : `${n} confirmados` });
             })} />
           {sugestoes.map((s) => {
             const c = lanc(s.lancamento_id);
@@ -154,7 +155,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             <button type="button" class="botao-link" disabled={ocupado} onClick={() => rodar(async () => {
               const n = await app.aceitarVarios(novos);
               const faltam = novos.length - n;
-              toast({ texto: `${n} lançamentos aceitos${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
+              toast({ texto: `${aceitos(n)}${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
             })}>Aceitar todos</button>
           </div>
           <p class="discreto">Toque no nome de um item para ver tudo e ajustar antes de lançar.</p>
@@ -164,7 +165,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
               const n = await app.aceitarVarios(escolhidos);
               selNovos.limpar();
               const faltam = escolhidos.length - n;
-              toast({ texto: `${n} lançamentos aceitos${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
+              toast({ texto: `${aceitos(n)}${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
             })} />
           {ofertaRegra && (
             <div class="cartao pergunta">
@@ -239,8 +240,22 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
 
       {externos.length > 0 && (
         <>
-          <h2 class="titulo-dia">Caixa de entrada</h2>
-          {externos.map((item) => <ItemExterno key={String(item.id)} item={item} ocupado={ocupado} rodar={rodar} />)}
+          <h2 class="titulo-dia">Caixa de entrada ({externos.length})</h2>
+          <BarraSelecao sel={selExt} ids={externos.map((i) => String(i.id))} rotulo="Aceitar" ocupado={ocupado}
+            executar={(ids) => rodar(async () => {
+              const escolhidos = externos.filter((i) => ids.has(String(i.id)));
+              // Os que parecem já lançados ficam para conferir um a um (evita lançar em dobro).
+              const parecidos = escolhidos.filter((i) => app.lancamentoParecido(i, null));
+              const n = await app.aceitarVarios(escolhidos.filter((i) => !parecidos.includes(i)));
+              selExt.limpar();
+              const outros = escolhidos.length - parecidos.length - n;
+              const avisos = [
+                parecidos.length ? `${parecidos.length} parecem já lançados: confira um a um` : '',
+                outros ? `${outros} sem valor ou conta: toque em Ajustar para completar` : '',
+              ].filter(Boolean);
+              toast({ texto: `${aceitos(n)}${avisos.length ? ` · ${avisos.join(' · ')}` : ''}` });
+            })} />
+          {externos.map((item) => <ItemExterno key={String(item.id)} item={item} ocupado={ocupado} rodar={rodar} sel={selExt} ajustar={() => setAberto(item)} />)}
         </>
       )}
 
@@ -329,13 +344,17 @@ function ItemNovo({ item, ocupado, sel, categorizar, aceitar, descartar, abrir }
   );
 }
 
-function ItemExterno({ item, ocupado, rodar }: { item: RegistroGenerico; ocupado: boolean; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void> }) {
+function ItemExterno({ item, ocupado, rodar, sel, ajustar }: { item: RegistroGenerico; ocupado: boolean; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; sel: Selecao; ajustar: () => void }) {
   const [{ base }, app] = useApp();
   const p = app.previaCaixa(item);
   const [contaId, setContaId] = useState(p.contaId ?? '');
   const parecido = app.lancamentoParecido(item, contaId || null);
   return (
-    <div class="cartao">
+    <div class={`cartao${sel.tem(String(item.id)) ? ' selecionado' : ''}`}>
+      <div class="linha-selecao">
+        <CaixaSelecao sel={sel} id={String(item.id)} rotulo={String(item.texto)} />
+        <button type="button" class="botao-link" onClick={ajustar}>Ajustar</button>
+      </div>
       <p><strong>{String(item.texto)}</strong> <span class="discreto">({String(item.fonte || 'externo')})</span></p>
       {parecido && (
         <div class="cartao pergunta">
@@ -394,14 +413,20 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
   const [descricao, setDescricao] = useState(p.descricao);
   const [cat, setCat] = useState<{ categoria: string | null; subcategoria: string | null }>({ categoria: p.categoria, subcategoria: p.subcategoria });
   const [quem, setQuem] = useState(p.quem);
+  const externo = item.fonte !== 'importacao';
+  const [tipo, setTipo] = useState(p.tipo);
+  const [valorTexto, setValorTexto] = useState(p.valor ? String(p.valor).replace('.', ',') : '');
+  const [data, setData] = useState(p.data);
   const [contaId, setContaId] = useState(p.contaId ?? '');
   const [destinoId, setDestinoId] = useState(p.contaDestinoId ?? '');
   const [escolhendo, setEscolhendo] = useState(false);
   const [regra, setRegra] = useState(false);
   const [erro, setErro] = useState('');
-  const transf = p.tipo === 'transferencia';
+  const transf = tipo === 'transferencia';
   const contas = base!.contas.filter((c) => c.ativa !== false);
-  const nomeTipo = transf ? 'Transferência' : p.emprestimo ? 'Empréstimo recebido' : p.tipo === 'receita' ? 'Entrada' : 'Gasto';
+  const nomeTipo = externo ? 'Ajustar e lançar' : transf ? 'Transferência' : p.emprestimo ? 'Empréstimo recebido' : tipo === 'receita' ? 'Entrada' : 'Gasto';
+  const valorNum = Number(valorTexto.replace(/\./g, '').replace(',', '.'));
+  const parecido = externo ? app.lancamentoParecido(item, contaId || null) : null;
 
   async function aceitar() {
     try {
@@ -409,8 +434,10 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
         const padrao = padraoSugerido(String(item.texto ?? ''));
         if (padrao) await app.criarRegra({ padrao, descricao, categoria: cat.categoria, subcategoria: cat.subcategoria });
       }
+      if (externo && !(valorNum > 0)) throw new Error('Informe o valor.');
       const l = await app.aceitarCaixa(item, {
         descricao, quem, categoria: cat.categoria, subcategoria: cat.subcategoria,
+        ...(externo ? { tipo, valor: valorNum, data } : {}),
         ...(transf ? { contaId: contaId || null, contaDestinoId: destinoId || null } : contaId ? { contaId } : {}),
       });
       toast({ texto: 'Lançado' });
@@ -423,10 +450,42 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
   return (
     <Folha titulo={nomeTipo} fechar={fechar}>
       <div class="cartao">
-        <p class="discreto">Como veio do banco</p>
+        <p class="discreto">{externo ? `Como chegou (${String(item.fonte || 'externo')})` : 'Como veio do banco'}</p>
         <p><strong>{String(item.texto)}</strong></p>
-        <p>{formatarBRL(p.valor ?? 0)} · {ddmm(p.data)}</p>
+        {!externo && <p>{formatarBRL(p.valor ?? 0)} · {ddmm(p.data)}</p>}
       </div>
+      {parecido && (
+        <div class="cartao pergunta">
+          <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
+          <button type="button" class="botao-primario" onClick={async () => {
+            await app.vincularCaixa(item, parecido);
+            toast({ texto: item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado' });
+            fechar();
+          }}>É esse (não lançar de novo)</button>
+        </div>
+      )}
+      {externo && (
+        <>
+          <div class="segmentos" role="tablist" aria-label="Tipo">
+            {(['despesa', 'receita', 'transferencia'] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tipo === t} class={tipo === t ? 'ativo' : ''}
+                onClick={() => { setTipo(t); if (t !== tipo) setCat({ categoria: null, subcategoria: null }); }}>
+                {t === 'despesa' ? 'Gasto' : t === 'receita' ? 'Entrada' : 'Transferência'}
+              </button>
+            ))}
+          </div>
+          <div class="linha-botoes">
+            <div class="campo">
+              <label for="fi-valor">Valor (R$)</label>
+              <input id="fi-valor" type="text" inputMode="decimal" value={valorTexto} onInput={(e) => setValorTexto((e.target as HTMLInputElement).value)} />
+            </div>
+            <div class="campo">
+              <label for="fi-data">Data</label>
+              <input id="fi-data" type="date" value={data} onChange={(e) => { const v = (e.target as HTMLInputElement).value; if (v) setData(v); }} />
+            </div>
+          </div>
+        </>
+      )}
       <div class="campo">
         <label for="fi-desc">Descrição no app</label>
         <input id="fi-desc" type="text" value={descricao} onInput={(e) => setDescricao((e.target as HTMLInputElement).value)} />
@@ -463,6 +522,7 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
           <div class="campo">
             <label for="fi-conta">Conta</label>
             <select id="fi-conta" value={contaId} onChange={(e) => setContaId((e.target as HTMLSelectElement).value)}>
+              {!contaId && <option value="">Escolha</option>}
               {contas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </div>
@@ -481,7 +541,7 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
       <button type="button" class="botao-primario" onClick={aceitar}>Lançar</button>
       <button type="button" class="botao-secundario" onClick={async () => { await app.descartarCaixa(item); toast({ texto: 'Descartado' }); fechar(); }}>Descartar</button>
       {escolhendo && (
-        <EscolherCategoria categorias={base!.categorias} tipo={p.tipo} fechar={() => setEscolhendo(false)}
+        <EscolherCategoria categorias={base!.categorias} tipo={tipo} fechar={() => setEscolhendo(false)}
           aoEscolher={(c, sub) => { setCat({ categoria: c, subcategoria: sub }); setRegra(true); setEscolhendo(false); }} />
       )}
     </Folha>
@@ -616,3 +676,5 @@ function FolhaSugestao({ item, fechar }: { item: RegistroGenerico; fechar: () =>
     </Folha>
   );
 }
+
+const aceitos = (n: number) => (n === 1 ? '1 lançamento aceito' : `${n} lançamentos aceitos`);

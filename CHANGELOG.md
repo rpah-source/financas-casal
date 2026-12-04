@@ -1,5 +1,10 @@
 # Changelog
 
+## Caixa de entrada: vários de uma vez e ajustar — 04/12/2026
+- Na **Caixa de entrada** (Revisar): marque os itens e toque em "Aceitar selecionados". Os que parecem já lançados ou estão sem valor/conta ficam para você conferir.
+- **Ajustar** em cada item: tipo, valor, data, nome, categoria, conta e quem antes de lançar.
+- Teste no celular: Revisar › Caixa de entrada › marque 2 itens › Aceitar selecionados; depois "Ajustar" num item, mude o valor e lance.
+
 ## Revisar: vários de uma vez e ajustar antes de confirmar — 04/12/2026
 - Em **Para confirmar**, **Novos** e **Isso aconteceu?**: marque os itens e toque em "Confirmar selecionados", "Aceitar selecionados" ou "Sim para selecionados". "Selecionar todos" marca tudo.
 - **Ajustar** em cada sugestão: muda nome, categoria, pessoa e observação e confirma. "Não é este lançamento" manda para Novos.

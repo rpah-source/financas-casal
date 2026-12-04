@@ -35,6 +35,12 @@ export function planilhaDemo(hoje: string): Partial<Record<NomeAba, Celula[][]>>
       { id: 'rec_demo_streaming', descricao: 'Streaming de vídeo', tipo: 'despesa', valor: 39.9, conta_id: 'cta_demo_verde', categoria: 'Assinaturas', subcategoria: 'Streaming de vídeo', natureza: 'fixa', quem: 'casal', frequencia: 'mensal', dia_mes: '12', inicio: '2026-01-01', ativa: true },
       { id: 'rec_demo_aluguel', descricao: 'Aluguel', tipo: 'despesa', valor: 2200, conta_id: 'cta_demo_azul', categoria: 'Moradia', subcategoria: 'Aluguel', natureza: 'fixa', quem: 'casal', frequencia: 'mensal', dia_mes: '5', inicio: '2026-01-01', ativa: true },
     ]),
+    // Itens vindos de fora (ex.: segundo cérebro) esperando revisão.
+    CaixaEntrada: tab('CaixaEntrada', [
+      { id: 'cxe_demo_1', recebido_em: `${hoje}T09:00:00.000Z`, fonte: 'segundo_cerebro', texto: 'Farmácia (exemplo) 42,90 no verde', valor: 42.9, data: hoje, conta: 'Cartão Verde', categoria: 'Saúde', quem: 'casal', status: 'novo' },
+      { id: 'cxe_demo_2', recebido_em: `${hoje}T09:05:00.000Z`, fonte: 'segundo_cerebro', texto: 'Padaria (exemplo) 18,50 pix', valor: 18.5, data: hoje, conta: 'Conta Azul', quem: 'casal', status: 'novo' },
+      { id: 'cxe_demo_3', recebido_em: `${hoje}T09:10:00.000Z`, fonte: 'segundo_cerebro', texto: 'Presente de aniversário (exemplo)', data: hoje, quem: 'pessoa2', status: 'novo' },
+    ]),
     Parametros: tab('Parametros', [
       { chave: 'pessoa1.nome', valor: d.pessoas.pessoa1, vigente_desde: '2000-01-01' },
       { chave: 'pessoa2.nome', valor: d.pessoas.pessoa2, vigente_desde: '2000-01-01' },

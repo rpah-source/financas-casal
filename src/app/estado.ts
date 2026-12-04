@@ -804,12 +804,16 @@ export class App {
       if (lote.length) await this.repo!.inserir('Lancamentos', lote as unknown as Registro[]);
     });
     await this.atualizarCaixa(aceitos);
-    for (const t of transferencias) await this.aceitarCaixa(t).catch(() => {});
-    return lote.length + transferencias.length;
+    let transfOk = 0;
+    for (const t of transferencias) {
+      // Transferência sem a outra conta não entra: fica na lista para o usuário completar.
+      if (await this.aceitarCaixa(t).then(() => true, () => false)) transfOk++;
+    }
+    return lote.length + transfOk;
   }
 
   /** "É esse" (SPEC 8.4, item 2): atualiza o candidato com os dados do banco. */
-  async confirmarSugestao(item: RegistroGenerico) {
+  async confirmarSugestao(item: RegistroGenerico, ajustes: AjusteConfirmacao = {}) {
     const base = this.estado.base!;
     const c = base.lancamentos.find((l) => l.id === item.lancamento_id);
     const conta = base.contas.find((x) => x.id === item.conta_id);
@@ -825,8 +829,29 @@ export class App {
         ctx: { contas: base.contas, hoje: this.estado.hoje, importacaoId: String(item.importacao_id ?? ''), fatura },
       },
     );
-    await this.editar(novo);
+    await this.editar(aplicarAjustes(novo, ajustes));
     await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: c.id }]);
+  }
+
+  /** Confirma várias sugestões de uma vez (seleção na Revisar). Devolve quantas foram. */
+  async confirmarVarias(itens: RegistroGenerico[]): Promise<number> {
+    let n = 0;
+    for (const item of itens) {
+      const existe = this.estado.base!.lancamentos.some((l) => l.id === item.lancamento_id && !l.excluido);
+      if (!existe) continue;
+      await this.confirmarSugestao(item);
+      n++;
+    }
+    return n;
+  }
+
+  /** "Isso aconteceu? Sim" para vários previstos vencidos de uma vez. */
+  async resolverVencidos(ls: Lancamento[], resposta: 'sim' | 'nao' | 'adiar'): Promise<number> {
+    for (const l of ls) {
+      const atual = this.estado.base!.lancamentos.find((x) => x.id === l.id) ?? l;
+      await this.resolverVencido(atual, resposta);
+    }
+    return ls.length;
   }
 
   /**
@@ -1028,3 +1053,18 @@ function lerIds(): Partial<IdsBase> | null {
   }
 }
 
+
+/** Ajustes que o usuário faz ao confirmar uma sugestão (nome, categoria, pessoa, observação). */
+export type AjusteConfirmacao = Partial<Pick<Lancamento, 'descricao' | 'categoria' | 'subcategoria' | 'quem' | 'observacao'>>;
+
+export function aplicarAjustes(l: Lancamento, a: AjusteConfirmacao): Lancamento {
+  const r: Lancamento = { ...l };
+  if (a.descricao && a.descricao.trim()) r.descricao = a.descricao.trim();
+  if (a.categoria !== undefined) {
+    r.categoria = a.categoria;
+    r.subcategoria = a.subcategoria ?? null;
+  }
+  if (a.quem !== undefined) r.quem = a.quem;
+  if (a.observacao !== undefined) r.observacao = a.observacao;
+  return r;
+}

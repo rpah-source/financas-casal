@@ -11,6 +11,7 @@ import { FormDivida } from './Divida';
 import { lerPessoas } from '../domain/parametros';
 import type { PreviaCaixa } from '../domain/importacao/caixa';
 import { nomeFatura } from './Fatura';
+import { DetalheLancamento } from './DetalheLancamento';
 import { useApp } from './useApp';
 
 const CHAVE_MANTIDOS = 'fc.mantidos';
@@ -36,6 +37,11 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   const [ocupado, setOcupado] = useState(false);
   const [aberto, setAberto] = useState<RegistroGenerico | null>(null);
   const [dividaDe, setDividaDe] = useState<Lancamento | null>(null);
+  const [ajustando, setAjustando] = useState<RegistroGenerico | null>(null);
+  const [editandoVencido, setEditandoVencido] = useState<Lancamento | null>(null);
+  const selSug = useSelecao();
+  const selNovos = useSelecao();
+  const selVenc = useSelecao();
   if (!base) return <p class="discreto">Carregando…</p>;
 
   const janela = lerParametroNumero(base.parametros, 'conciliacao.janela_dias', hoje, 5);
@@ -112,19 +118,27 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
 
       {sugestoes.length > 0 && (
         <>
-          <h2 class="titulo-dia">Para confirmar</h2>
+          <h2 class="titulo-dia">Para confirmar ({sugestoes.length})</h2>
+          <BarraSelecao sel={selSug} ids={sugestoes.filter((s) => lanc(s.lancamento_id)).map((s) => String(s.id))} rotulo="Confirmar" ocupado={ocupado}
+            executar={(ids) => rodar(async () => {
+              const n = await app.confirmarVarias(sugestoes.filter((s) => ids.has(String(s.id))));
+              selSug.limpar();
+              toast({ texto: `${n} confirmados` });
+            })} />
           {sugestoes.map((s) => {
             const c = lanc(s.lancamento_id);
             return (
-              <div key={String(s.id)} class="cartao">
+              <div key={String(s.id)} class={`cartao${selSug.tem(String(s.id)) ? ' selecionado' : ''}`}>
+                {c && <CaixaSelecao sel={selSug} id={String(s.id)} rotulo={String(s.texto)} />}
                 <p><span class="discreto">No banco:</span> <strong>{String(s.texto)}</strong> · {formatarBRL(Number(s.valor))} · {ddmm(String(s.data))}</p>
                 {c ? (
                   <p><span class="discreto">Parece ser:</span> <strong>{c.descricao || c.categoria}</strong> · {formatarBRL(c.valor)} · {ddmm(c.data_competencia)} · {conta(c.conta_id)?.nome}</p>
                 ) : (
                   <p class="discreto">O lançamento sugerido não existe mais.</p>
                 )}
-                <div class="linha-botoes">
+                <div class="linha-botoes tres">
                   <button type="button" class="botao-primario" disabled={ocupado || !c} onClick={() => rodar(() => app.confirmarSugestao(s), 'Conciliado')}>É esse</button>
+                  <button type="button" class="botao-secundario" disabled={ocupado || !c} onClick={() => setAjustando(s)}>Ajustar</button>
                   <button type="button" class="botao-secundario" disabled={ocupado} onClick={() => rodar(() => app.rejeitarSugestao(s))}>Não, é outro</button>
                 </div>
               </div>
@@ -139,9 +153,19 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             <h2 class="titulo-dia">Novos ({novos.length})</h2>
             <button type="button" class="botao-link" disabled={ocupado} onClick={() => rodar(async () => {
               const n = await app.aceitarVarios(novos);
-              toast({ texto: `${n} lançamentos aceitos` });
+              const faltam = novos.length - n;
+              toast({ texto: `${n} lançamentos aceitos${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
             })}>Aceitar todos</button>
           </div>
+          <p class="discreto">Toque no nome de um item para ver tudo e ajustar antes de lançar.</p>
+          <BarraSelecao sel={selNovos} ids={novos.map((i) => String(i.id))} rotulo="Aceitar" ocupado={ocupado}
+            executar={(ids) => rodar(async () => {
+              const escolhidos = novos.filter((i) => ids.has(String(i.id)));
+              const n = await app.aceitarVarios(escolhidos);
+              selNovos.limpar();
+              const faltam = escolhidos.length - n;
+              toast({ texto: `${n} lançamentos aceitos${faltam ? ` · ${faltam} ficaram: toque neles para completar (ex.: a outra conta)` : ''}` });
+            })} />
           {ofertaRegra && (
             <div class="cartao pergunta">
               <p>Criar regra para "<strong>{ofertaRegra.padrao}</strong>" → {ofertaRegra.categoria}{ofertaRegra.subcategoria ? ` › ${ofertaRegra.subcategoria}` : ''}?</p>
@@ -155,7 +179,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             </div>
           )}
           <ul class="lista-lancamentos">
-            {novos.map((item) => <ItemNovo key={String(item.id)} item={item} ocupado={ocupado}
+            {novos.map((item) => <ItemNovo key={String(item.id)} item={item} ocupado={ocupado} sel={selNovos}
               categorizar={() => setCategorizando(item)}
               abrir={() => setAberto(item)}
               aceitar={(aj) => rodar(async () => {
@@ -188,9 +212,19 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
 
       {vencidos.length > 0 && (
         <>
-          <h2 class="titulo-dia">Isso aconteceu?</h2>
+          <h2 class="titulo-dia">Isso aconteceu? ({vencidos.length})</h2>
+          <BarraSelecao sel={selVenc} ids={vencidos.map((l) => l.id)} rotulo="Sim para" ocupado={ocupado}
+            executar={(ids) => rodar(async () => {
+              const n = await app.resolverVencidos(vencidos.filter((l) => ids.has(l.id)), 'sim');
+              selVenc.limpar();
+              toast({ texto: `${n} lançados como realizados` });
+            })} />
           {vencidos.map((l) => (
-            <div key={l.id} class="cartao">
+            <div key={l.id} class={`cartao${selVenc.tem(l.id) ? ' selecionado' : ''}`}>
+              <div class="linha-selecao">
+                <CaixaSelecao sel={selVenc} id={l.id} rotulo={l.descricao || l.categoria || 'previsto'} />
+                <button type="button" class="botao-link" onClick={() => setEditandoVencido(l)}>Ajustar</button>
+              </div>
               <p><strong>{l.descricao || l.categoria}</strong> · {formatarBRL(l.valor)}</p>
               <p class="discreto">Previsto para {ddmm(l.data_competencia)} · {conta(l.conta_id)?.nome}</p>
               <div class="linha-botoes tres">
@@ -220,6 +254,8 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
           }}
         />
       )}
+      {ajustando && <FolhaSugestao item={ajustando} fechar={() => setAjustando(null)} />}
+      {editandoVencido && <DetalheLancamento l={base.lancamentos.find((x) => x.id === editandoVencido.id) ?? editandoVencido} fechar={() => setEditandoVencido(null)} />}
       {dividaDe && <FormDivida emprestimo={dividaDe} fechar={() => setDividaDe(null)} />}
 
       {categorizando && (
@@ -242,7 +278,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   );
 }
 
-function ItemNovo({ item, ocupado, categorizar, aceitar, descartar, abrir }: { item: RegistroGenerico; ocupado: boolean; categorizar: () => void; aceitar: (ajustes?: Partial<PreviaCaixa>) => void; descartar: () => void; abrir: () => void }) {
+function ItemNovo({ item, ocupado, sel, categorizar, aceitar, descartar, abrir }: { item: RegistroGenerico; ocupado: boolean; sel: Selecao; categorizar: () => void; aceitar: (ajustes?: Partial<PreviaCaixa>) => void; descartar: () => void; abrir: () => void }) {
   const [{ base }, app] = useApp();
   const p = app.previaCaixa(item);
   const transf = p.tipo === 'transferencia';
@@ -253,7 +289,11 @@ function ItemNovo({ item, ocupado, categorizar, aceitar, descartar, abrir }: { i
   const nome = (id: string | null) => base!.contas.find((c) => c.id === id)?.nome ?? '?';
   const ajustes: Partial<PreviaCaixa> = faltaOrigem ? { contaId: outra } : faltaDestino ? { contaDestinoId: outra } : {};
   return (
-    <li class="item-novo">
+    <li class={`item-novo${sel.tem(String(item.id)) ? ' selecionado' : ''}`}>
+      <label class="marcar">
+        <input type="checkbox" checked={sel.tem(String(item.id))} aria-label={`Selecionar ${p.descricao}`}
+          onChange={() => sel.alternar(String(item.id))} />
+      </label>
       <div class="textos-linha">
         <button type="button" class="botao-texto textos-linha" onClick={abrir} aria-label={`Abrir ${String(item.texto)}`}>
           <span class="descricao-linha">{p.descricao}</span>
@@ -443,6 +483,135 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
       {escolhendo && (
         <EscolherCategoria categorias={base!.categorias} tipo={p.tipo} fechar={() => setEscolhendo(false)}
           aoEscolher={(c, sub) => { setCat({ categoria: c, subcategoria: sub }); setRegra(true); setEscolhendo(false); }} />
+      )}
+    </Folha>
+  );
+}
+
+interface Selecao {
+  ids: Set<string>;
+  tem: (id: string) => boolean;
+  alternar: (id: string) => void;
+  definir: (ids: string[]) => void;
+  limpar: () => void;
+}
+
+/** Seleção de vários itens para confirmar de uma vez. */
+function useSelecao(): Selecao {
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  return {
+    ids,
+    tem: (id) => ids.has(id),
+    alternar: (id) => {
+      const n = new Set(ids);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      setIds(n);
+    },
+    definir: (lista) => setIds(new Set(lista)),
+    limpar: () => setIds(new Set()),
+  };
+}
+
+function CaixaSelecao({ sel, id, rotulo }: { sel: Selecao; id: string; rotulo: string }) {
+  return (
+    <label class="caixa">
+      <input type="checkbox" checked={sel.tem(id)} onChange={() => sel.alternar(id)} aria-label={`Selecionar ${rotulo}`} />
+      Selecionar
+    </label>
+  );
+}
+
+/** "Selecionar todos" e o botão que age sobre os marcados. Só considera ids ainda na lista. */
+function BarraSelecao({ sel, ids, rotulo, ocupado, executar }: { sel: Selecao; ids: string[]; rotulo: string; ocupado: boolean; executar: (ids: Set<string>) => void }) {
+  if (ids.length < 2) return null;
+  const marcados = new Set(ids.filter((id) => sel.tem(id)));
+  const todos = marcados.size === ids.length;
+  return (
+    <div class="barra-selecao">
+      <button type="button" class="botao-link" onClick={() => (todos ? sel.limpar() : sel.definir(ids))}>
+        {todos ? 'Desmarcar todos' : 'Selecionar todos'}
+      </button>
+      <button type="button" class="botao-primario" disabled={ocupado || marcados.size === 0} onClick={() => executar(marcados)}>
+        {rotulo} {marcados.size ? `selecionados (${marcados.size})` : 'selecionados'}
+      </button>
+    </div>
+  );
+}
+
+/** "Ajustar" numa sugestão: confirma que é o mesmo lançamento, mudando nome, categoria, pessoa ou observação. */
+function FolhaSugestao({ item, fechar }: { item: RegistroGenerico; fechar: () => void }) {
+  const [{ base, hoje }, app] = useApp();
+  const toast = useToast();
+  const c = base!.lancamentos.find((l) => l.id === item.lancamento_id);
+  const pessoas = lerPessoas(base!.parametros, hoje);
+  const [descricao, setDescricao] = useState(c?.descricao ?? '');
+  const [cat, setCat] = useState<{ categoria: string | null; subcategoria: string | null }>({ categoria: c?.categoria ?? null, subcategoria: c?.subcategoria ?? null });
+  const [quem, setQuem] = useState(c?.quem ?? 'casal');
+  const [obs, setObs] = useState(c?.observacao ?? '');
+  const [escolhendo, setEscolhendo] = useState(false);
+  const [erro, setErro] = useState('');
+  if (!c) return null;
+  const transf = c.tipo === 'transferencia';
+  const conta = base!.contas.find((x) => x.id === c.conta_id);
+
+  async function confirmar() {
+    try {
+      await app.confirmarSugestao(item, {
+        descricao, quem, observacao: obs,
+        ...(transf ? {} : { categoria: cat.categoria, subcategoria: cat.subcategoria }),
+      });
+      toast({ texto: 'Conciliado com os ajustes' });
+      fechar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não consegui confirmar.');
+    }
+  }
+
+  return (
+    <Folha titulo="Ajustar e confirmar" fechar={fechar}>
+      <div class="cartao">
+        <p class="discreto">Como veio do banco</p>
+        <p><strong>{String(item.texto)}</strong></p>
+        <p>{formatarBRL(Number(item.valor))} · {ddmm(String(item.data))}</p>
+      </div>
+      <div class="cartao">
+        <p class="discreto">Lançamento no app que parece ser este</p>
+        <p><strong>{c.descricao || c.categoria}</strong> · {formatarBRL(c.valor)} · {ddmm(c.data_competencia)} · {conta?.nome}</p>
+        <p class="discreto">Ao confirmar, valor e data ficam como no banco.</p>
+      </div>
+      <div class="campo">
+        <label for="fs-desc">Descrição no app</label>
+        <input id="fs-desc" type="text" value={descricao} onInput={(e) => setDescricao((e.target as HTMLInputElement).value)} />
+      </div>
+      {!transf && (
+        <div class="campo">
+          <span class="rotulo">Categoria</span>
+          <button type="button" class="botao-campo" onClick={() => setEscolhendo(true)}>
+            {cat.categoria ? `${cat.categoria}${cat.subcategoria ? ` › ${cat.subcategoria}` : ''}` : 'Escolher'}
+          </button>
+        </div>
+      )}
+      <div class="campo">
+        <label for="fs-quem">Quem</label>
+        <select id="fs-quem" value={quem} onChange={(e) => setQuem((e.target as HTMLSelectElement).value as typeof quem)}>
+          <option value="pessoa1">{pessoas.pessoa1}</option>
+          <option value="pessoa2">{pessoas.pessoa2}</option>
+          <option value="casal">Casal</option>
+        </select>
+      </div>
+      <div class="campo">
+        <label for="fs-obs">Observação</label>
+        <input id="fs-obs" type="text" value={obs ?? ''} onInput={(e) => setObs((e.target as HTMLInputElement).value)} />
+      </div>
+      {erro && <p class="erro-campo" role="alert">{erro}</p>}
+      <button type="button" class="botao-primario" onClick={confirmar}>Confirmar</button>
+      <button type="button" class="botao-secundario" onClick={async () => { await app.rejeitarSugestao(item); toast({ texto: 'Vai para "Novos" como lançamento separado' }); fechar(); }}>
+        Não é este lançamento
+      </button>
+      {escolhendo && (
+        <EscolherCategoria categorias={base!.categorias} tipo={c.tipo === 'receita' ? 'receita' : 'despesa'} fechar={() => setEscolhendo(false)}
+          aoEscolher={(cc, sub) => { setCat({ categoria: cc, subcategoria: sub }); setEscolhendo(false); }} />
       )}
     </Folha>
   );

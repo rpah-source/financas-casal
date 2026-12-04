@@ -556,3 +556,13 @@ button.fatura > span { display: block; }
 .nome-arquivo { word-break: break-all; text-align: right; font-weight: 600; }
 .botao-texto.textos-linha { display: flex; flex-direction: column; width: 100%; min-width: 0; color: inherit; font: inherit; }
 .botao-arquivo.desativado { opacity: 0.55; }
+
+/* Seleção de vários itens na Revisar */
+.barra-selecao { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 12px; }
+.barra-selecao .botao-primario { width: auto; padding: 0 16px; }
+.selecionado { border-color: var(--destaque); background: #EEF5F2; }
+.item-novo .marcar { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; margin: -4px -6px 0 -10px; }
+.item-novo .marcar input { width: 22px; height: 22px; accent-color: var(--destaque); }
+.linha-selecao { display: flex; justify-content: space-between; align-items: center; }
+.linha-selecao .botao-link { margin-left: auto; }
+.barra-selecao .botao-link { white-space: nowrap; }

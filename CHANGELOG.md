@@ -1,5 +1,10 @@
 # Changelog
 
+## Revisar: vários de uma vez e ajustar antes de confirmar — 04/12/2026
+- Em **Para confirmar**, **Novos** e **Isso aconteceu?**: marque os itens e toque em "Confirmar selecionados", "Aceitar selecionados" ou "Sim para selecionados". "Selecionar todos" marca tudo.
+- **Ajustar** em cada sugestão: muda nome, categoria, pessoa e observação e confirma. "Não é este lançamento" manda para Novos.
+- Teste no celular: importe um extrato, marque 2 ou 3 itens e confirme de uma vez; depois toque em "Ajustar" numa sugestão, troque o nome e confirme.
+
 ## Página de privacidade — 01/12/2026
 - Nova página pública `privacidade.html` (uso pessoal; acesso só a Drive, Planilhas e Agenda da própria conta; nada vendido, compartilhado ou guardado fora da conta Google). Teste: abrir o link no Safari.
 

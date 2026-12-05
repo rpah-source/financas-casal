@@ -1,5 +1,10 @@
 # Changelog
 
+## Projeto ou área aparece de novo — 04/12/2026
+- O campo **Projeto ou área** (Lançar e detalhe do lançamento) voltou a listar os projetos e áreas do índice. O app procurava uma coluna chamada exatamente "Nome"; agora aceita cabeçalhos como "Área (mesmo nome da pasta)" e "Projeto (mesmo nome da pasta)".
+- Se a leitura não achar nada, o app avisa em vez de guardar uma lista vazia.
+- Teste no celular: abra o app, Extrato › toque num lançamento › Projeto ou área. Se ainda estiver vazio, Ajustes › Atualizar listas.
+
 ## Parcelas: validação clara — 05/12/2026
 - As parcelas projetadas **saem de "Isso aconteceu?"**. Elas só voltam a perguntar se a fatura delas vencer e não for importada.
 - Quando perguntar, o cartão mostra: **Parcela 4 de 12**, a fatura (vencimento), o cartão, a data da compra, o total da compra e quais parcelas a fatura já confirmou. Botões: "Veio na fatura" / "Não veio".

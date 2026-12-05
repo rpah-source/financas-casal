@@ -1,5 +1,11 @@
 # Changelog
 
+## Parcelas: validação clara — 05/12/2026
+- As parcelas projetadas **saem de "Isso aconteceu?"**. Elas só voltam a perguntar se a fatura delas vencer e não for importada.
+- Quando perguntar, o cartão mostra: **Parcela 4 de 12**, a fatura (vencimento), o cartão, a data da compra, o total da compra e quais parcelas a fatura já confirmou. Botões: "Veio na fatura" / "Não veio".
+- Nome sem o "- Parcela" solto no fim.
+- Teste: abra Revisar; a lista de parcelas da Amazon/Abril deve ter sumido. Fotografia › Parcelas continua mostrando as compras.
+
 ## M6 · Fotografia do mês — 04/12/2026
 **O que dá para testar no celular**
 - **Fotografia › Mês:** "Fotografia X% pronta", o bloco "Como o mês se divide" (entradas, cada tipo de gasto, margem e resultado), com realizado e quanto falta. **Toque numa linha** para abrir o Extrato só com aqueles lançamentos. Abaixo: semanada sugerida (com a conta), fixas por item e projetos/sonhos.

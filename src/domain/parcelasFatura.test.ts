@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Fatura } from './faturas';
 import { extrairParcela } from './importacao/tipos';
-import { completarParcelasDaFatura } from './parcelasFatura';
+import { completarParcelasDaFatura, descricaoSemParcela, resumoParcela } from './parcelasFatura';
+import { previstosVencidos } from './casamento';
 import { parcelamentosAtivos } from './fotografiaDetalhe';
 import type { Conta, Lancamento, Parametro } from './types';
 
@@ -146,5 +147,35 @@ describe('fatura seguinte: a parcela real casa com a prevista', () => {
     );
     expect(res.caixa).toEqual([]);
     expect(res.casados).toEqual([expect.objectContaining({ id: prev4.id, status: 'agendado', conciliado: true, fatura_id: fatJan.id })]);
+  });
+});
+
+describe('validar parcelas projetadas (D98)', () => {
+  it('"Isso aconteceu?" só pergunta depois do vencimento da fatura da parcela, não pela data da compra', () => {
+    const p3 = parcela(3, 12, '2026-12', { data_competencia: '2026-10-30' });
+    const r = rodar([p3], [fatura('2026-12')]);
+    // Hoje 05/12: a compra foi em 30/10, mas a 4/12 só vence em 06/01.
+    expect(previstosVencidos(r.novos, '2026-12-05', 5)).toEqual([]);
+    // Fatura de janeiro venceu e não foi importada: aí sim pergunta, só sobre a 4/12.
+    expect(previstosVencidos(r.novos, '2027-01-12', 5).map((l) => l.parcela_num)).toEqual([4]);
+  });
+
+  it('resumo mostra qual parcela, de quantas, a fatura e as já confirmadas', () => {
+    const p2 = parcela(2, 12, '2026-11', { status: 'realizado', parcelamento_id: 'par_y', descricao: 'Amazon Marketplace - Parcela' });
+    const p3 = parcela(3, 12, '2026-12', { parcelamento_id: 'par_y', descricao: 'Amazon Marketplace - Parcela' });
+    const fats = [fatura('2026-11'), fatura('2026-12')];
+    const r = completarParcelasDaFatura({ lancamentos: [p2, p3], parcelamentos: [], faturas: fats, contas, parametros, hoje: '2026-12-05' });
+    const p4 = r.novos[0];
+    expect(p4.descricao).toBe('Amazon Marketplace');
+    const res = resumoParcela(p4, [p2, p3, ...r.novos], [...fats, ...r.faturasNovas], [])!;
+    expect(res).toMatchObject({ num: 4, total: 12, descricao: 'Amazon Marketplace', valorTotal: 1200, confirmadas: [2, 3] });
+    expect(res.fatura?.data_vencimento).toBe('2027-01-06');
+  });
+
+  it('descrição sem o pedaço de parcela', () => {
+    expect(descricaoSemParcela('Abril Comunicacoes S.A - Parcela')).toBe('Abril Comunicacoes S.A');
+    expect(descricaoSemParcela('Loja - Parcela 3/12')).toBe('Loja');
+    expect(descricaoSemParcela('LOJA 03/12')).toBe('LOJA');
+    expect(descricaoSemParcela('Parcela')).toBe('Parcela');
   });
 });

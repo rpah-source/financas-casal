@@ -13,6 +13,8 @@ import { ordenarCaixa, type OrdemCaixa, type PreviaCaixa } from '../domain/impor
 import { nomeFatura } from './Fatura';
 import { DetalheLancamento } from './DetalheLancamento';
 import { useApp } from './useApp';
+import { resumoParcela } from '../domain/parcelasFatura';
+import { dataDoPrevisto } from '../domain/casamento';
 
 const CHAVE_MANTIDOS = 'fc.mantidos';
 const CHAVE_ORDEM = 'fc.ordem_caixa';
@@ -244,19 +246,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
               toast({ texto: `${n} lançados como realizados` });
             })} />
           {vencidos.map((l) => (
-            <div key={l.id} class={`cartao${selVenc.tem(l.id) ? ' selecionado' : ''}`}>
-              <div class="linha-selecao">
-                <CaixaSelecao sel={selVenc} id={l.id} rotulo={l.descricao || l.categoria || 'previsto'} />
-                <button type="button" class="botao-link" onClick={() => setEditandoVencido(l)}>Ajustar</button>
-              </div>
-              <p><strong>{l.descricao || l.categoria}</strong> · {formatarBRL(l.valor)}</p>
-              <p class="discreto">Previsto para {ddmm(l.data_competencia)} · {conta(l.conta_id)?.nome}</p>
-              <div class="linha-botoes tres">
-                <button type="button" class="botao-primario" onClick={() => rodar(() => app.resolverVencido(l, 'sim'), 'Lançado como realizado')}>Sim</button>
-                <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'nao'), 'Marcado como não aconteceu')}>Não</button>
-                <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'adiar'), 'Adiado')}>Adiar</button>
-              </div>
-            </div>
+            <ItemVencido key={l.id} l={l} sel={selVenc} rodar={rodar} ajustar={() => setEditandoVencido(l)} />
           ))}
         </>
       )}
@@ -799,5 +789,52 @@ function FolhaDetalheCaixa({ item, fechar, ajustar, rodar }: { item: RegistroGen
       <button type="button" class="botao-secundario" onClick={ajustar}>Ajustar antes de lançar</button>
       <button type="button" class="botao-secundario" onClick={() => { void rodar(() => app.descartarCaixa(item), 'Descartado'); fechar(); }}>Descartar</button>
     </Folha>
+  );
+}
+
+/**
+ * "Isso aconteceu?" de um previsto. Parcela de compra parcelada mostra qual é
+ * (n de N), em que fatura cai e quais parcelas a fatura já confirmou (D98).
+ */
+function ItemVencido({ l, sel, rodar, ajustar }: { l: Lancamento; sel: Selecao; rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; ajustar: () => void }) {
+  const [{ base }, app] = useApp();
+  const conta = base!.contas.find((c) => c.id === l.conta_id)?.nome ?? '';
+  const parc = resumoParcela(l, base!.lancamentos, base!.faturas, base!.parcelamentos);
+  const dataCompleta = (d: string) => d.split('-').reverse().join('/');
+  return (
+    <div class={`cartao${sel.tem(l.id) ? ' selecionado' : ''}`}>
+      <div class="linha-selecao">
+        <CaixaSelecao sel={sel} id={l.id} rotulo={l.descricao || l.categoria || 'previsto'} />
+        <button type="button" class="botao-link" onClick={ajustar}>Ajustar</button>
+      </div>
+      {parc ? (
+        <>
+          <p><strong>{parc.descricao}</strong> · {formatarBRL(l.valor)}</p>
+          <p><span class="selo">Parcela {parc.num} de {parc.total}</span></p>
+          <ul class="lista-conta">
+            <li><span>Fatura</span><span>{parc.fatura ? `vence ${dataCompleta(parc.fatura.data_vencimento)}` : 'sem fatura'}</span></li>
+            <li><span>Cartão</span><span>{conta}</span></li>
+            <li><span>Data da compra</span><span>{dataCompleta(l.data_competencia)}</span></li>
+            <li><span>Compra inteira</span><span>{parc.total}× · {formatarBRL(parc.valorTotal)}</span></li>
+            <li><span>Já confirmadas pela fatura</span><span>{parc.confirmadas.length ? parc.confirmadas.map((n) => `${n}/${parc.total}`).join(', ') : 'nenhuma'}</span></li>
+          </ul>
+          <p class="discreto">A fatura que vence {parc.fatura ? dataCompleta(parc.fatura.data_vencimento) : '—'} ainda não foi importada (ou esta parcela não bateu com ela). Importando a fatura, a parcela é confirmada sozinha.</p>
+          <div class="linha-botoes">
+            <button type="button" class="botao-primario" onClick={() => rodar(() => app.resolverVencido(l, 'sim'), 'Parcela confirmada')}>Veio na fatura</button>
+            <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'nao'), 'Marcada como não veio')}>Não veio</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p><strong>{l.descricao || l.categoria}</strong> · {formatarBRL(l.valor)}</p>
+          <p class="discreto">Previsto para {ddmm(dataDoPrevisto(l))} · {conta}</p>
+          <div class="linha-botoes tres">
+            <button type="button" class="botao-primario" onClick={() => rodar(() => app.resolverVencido(l, 'sim'), 'Lançado como realizado')}>Sim</button>
+            <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'nao'), 'Marcado como não aconteceu')}>Não</button>
+            <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'adiar'), 'Adiado')}>Adiar</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

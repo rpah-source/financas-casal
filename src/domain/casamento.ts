@@ -57,8 +57,15 @@ export function casarComPrevisto(previsto: Lancamento, novo: Lancamento, ctx: { 
 }
 
 /** Previsto vencido (SPEC 6.2): data + janela < hoje e nada casou → "Isso aconteceu?". */
+/**
+ * Data que decide se um previsto já passou: a da competência, menos para
+ * parcela de compra parcelada, que só "acontece" no vencimento da fatura dela
+ * (DECISIONS D98) — antes disso, quem confirma é a importação da fatura.
+ */
+export const dataDoPrevisto = (l: Lancamento): DataISO => (l.parcelamento_id ? l.data_caixa : l.data_competencia);
+
 export function previstosVencidos(lancamentos: Lancamento[], hoje: DataISO, janelaDias: number): Lancamento[] {
   return lancamentos
-    .filter((l) => l.status === 'previsto' && !l.excluido && diffDias(l.data_competencia, hoje) > janelaDias)
-    .sort((a, b) => a.data_competencia.localeCompare(b.data_competencia));
+    .filter((l) => l.status === 'previsto' && !l.excluido && diffDias(dataDoPrevisto(l), hoje) > janelaDias)
+    .sort((a, b) => dataDoPrevisto(a).localeCompare(dataDoPrevisto(b)));
 }

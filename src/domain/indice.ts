@@ -31,8 +31,17 @@ export interface ColunasIndice {
 export function lerGradeIndice(grade: Grade, tipo: 'projeto' | 'area', cols: ColunasIndice): ItemIndice[] {
   const [cab, ...linhas] = grade;
   const titulos = (cab?.values ?? []).map((c) => normalizar(texto(c)));
-  const pos = (nome?: string) => (nome ? titulos.indexOf(normalizar(nome)) : -1);
-  const iNome = pos(cols.nome);
+  // Cabeçalho tolerante: "Área (mesmo nome da pasta)" vale como "Área".
+  const semNota = titulos.map((t) => t.replace(/\s*\(.*?\)\s*/g, ' ').trim());
+  const pos = (nome?: string) => {
+    if (!nome) return -1;
+    const n = normalizar(nome);
+    const i = titulos.indexOf(n);
+    return i >= 0 ? i : semNota.indexOf(n);
+  };
+  // Nome: o configurado; se não houver, a coluna com o nome do tipo ("Projeto" ou "Área").
+  const alternativos = tipo === 'projeto' ? ['Projeto', 'Projetos'] : ['Área', 'Áreas'];
+  const iNome = [cols.nome, ...alternativos].map(pos).find((i) => i >= 0) ?? -1;
   if (iNome < 0) return [];
   const iId = pos(cols.id);
   const iStatus = pos(cols.status);

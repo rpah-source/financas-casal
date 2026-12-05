@@ -175,7 +175,8 @@ export class App {
     if (this.estado.modo === 'google' && this.estado.ids?.indice) {
       try {
         const cache = JSON.parse(localStorage.getItem(this.chaveIndice()) ?? 'null') as ItemIndice[] | null;
-        if (cache) {
+        // Lista vazia no cache não vale: relê o índice (pode ter sido erro de leitura).
+        if (cache && cache.length) {
           this.set({ projetosAreas: cache });
           return;
         }
@@ -204,6 +205,7 @@ export class App {
     if (!base || !indice || this.estado.modo !== 'google') return this.prepararProjetosAreas();
     await this.acao(async () => {
       const itens = await lerIndice(this.google, indice, base.parametros, this.estado.hoje);
+      if (!itens.length) throw new Error('Não achei projetos nem áreas ativos no índice. Confira as abas Projetos e Áreas (coluna com o nome e coluna Status).');
       try {
         localStorage.setItem(this.chaveIndice(), JSON.stringify(itens));
       } catch {

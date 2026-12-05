@@ -56,6 +56,38 @@ interface Grupo {
   membros: Membro[];
 }
 
+/** Descrição sem o pedaço de parcela ("Loja - Parcela 3/12", "Loja - Parcela", "Loja 03/12" → "Loja"). */
+export function descricaoSemParcela(texto: string): string {
+  return extrairParcela(texto, { solta: true }).descricao.replace(/\s*-?\s*\bparc(?:ela)?\.?\s*$/i, '').trim() || texto.trim();
+}
+
+export interface ResumoParcela {
+  num: number;
+  total: number;
+  descricao: string;
+  fatura: Fatura | null;
+  valorTotal: number;
+  /** Parcelas da compra já confirmadas pela fatura (não previstas). */
+  confirmadas: number[];
+}
+
+/** O que mostrar para validar uma parcela: qual é, de quantas, em que fatura cai e o que já bateu. */
+export function resumoParcela(l: Lancamento, lancamentos: Lancamento[], faturas: Fatura[], parcelamentos: RegistroGenerico[]): ResumoParcela | null {
+  const num = Number(l.parcela_num);
+  const total = Number(l.parcela_total);
+  if (!num || !total) return null;
+  const irmas = l.parcelamento_id ? lancamentos.filter((x) => x.parcelamento_id === l.parcelamento_id && !x.excluido && x.status !== 'cancelado') : [l];
+  const reg = parcelamentos.find((x) => x.id === l.parcelamento_id);
+  return {
+    num,
+    total,
+    descricao: descricaoSemParcela(String(reg?.descricao || l.descricao || l.descricao_original || '')),
+    fatura: faturas.find((f) => f.id === l.fatura_id) ?? null,
+    valorTotal: Number(reg?.valor_total) || Math.round(l.valor * total * 100) / 100,
+    confirmadas: irmas.filter((x) => x.status !== 'previsto').map((x) => Number(x.parcela_num)).filter(Boolean).sort((a, b) => a - b),
+  };
+}
+
 const textoBase = (l: Lancamento) => extrairParcela(l.descricao_original || l.descricao || '', { solta: true }).descricao;
 
 export function completarParcelasDaFatura(p: {
@@ -132,7 +164,7 @@ export function completarParcelasDaFatura(p: {
       g.id = novoId('par');
       parcelamentosNovos.push({
         id: g.id,
-        descricao: ultima.l.descricao || textoBase(ultima.l),
+        descricao: descricaoSemParcela(ultima.l.descricao || textoBase(ultima.l)),
         valor_total: Math.round(ultima.l.valor * g.total * 100) / 100,
         parcelas: g.total,
         valor_parcela: ultima.l.valor,
@@ -170,6 +202,7 @@ export function completarParcelasDaFatura(p: {
       novos.push({
         ...ultima.l,
         id: novoId('lan'),
+        descricao: descricaoSemParcela(ultima.l.descricao || textoBase(ultima.l)),
         status: 'previsto',
         data_caixa: fatura.data_vencimento,
         fatura_id: fatura.id,

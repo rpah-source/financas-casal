@@ -121,6 +121,20 @@ describe('planilha-índice do segundo cérebro (teste de aceitação 18)', () =>
     expect(a).toEqual([{ nome: 'Pets', tipo: 'area', id: null, pastaId: 'PASTA_AREA_PETS' }]);
   });
 
+  it('aceita cabeçalho com nota, como "Projeto (mesmo nome da pasta)" e "Área (mesmo nome da pasta)"', () => {
+    const cols = { nome: 'Nome', id: 'ID', status: 'Status', pasta: 'Pasta' };
+    const proj: Grade = [
+      { values: [{ formattedValue: 'ID' }, { formattedValue: 'Projeto (mesmo nome da pasta)' }, { formattedValue: 'Área' }, { formattedValue: 'Status' }] },
+      { values: [{ formattedValue: 'P-0001' }, { formattedValue: 'Reforma fictícia' }, { formattedValue: 'Casa' }, { formattedValue: 'Ativo' }] },
+    ];
+    const ar: Grade = [
+      { values: [{ formattedValue: 'Área (mesmo nome da pasta)' }, { formattedValue: 'Tipo' }, { formattedValue: 'Status' }] },
+      { values: [{ formattedValue: 'Carreira - Empresa Fictícia' }, { formattedValue: 'Profissional' }, { formattedValue: 'Ativa' }] },
+    ];
+    expect(lerGradeIndice(proj, 'projeto', cols)).toEqual([{ nome: 'Reforma fictícia', tipo: 'projeto', id: 'P-0001', pastaId: null }]);
+    expect(lerGradeIndice(ar, 'area', cols)).toEqual([{ nome: 'Carreira - Empresa Fictícia', tipo: 'area', id: null, pastaId: null }]);
+  });
+
   it('o lançamento guarda o nome e o projeto_id', () => {
     const l = criarLancamento(
       { tipo: 'despesa', valor: 10, descricao: 'x', contaId: 'cta_azul', data: '2026-11-19', quem: 'casal', projetoArea: 'Reforma fictícia', projetoId: 'P-0001' },

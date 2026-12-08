@@ -14,7 +14,7 @@ const p = (chave: string, valor: string, desde = '2000-01-01'): Parametro => ({ 
 const params: Parametro[] = [p('cartao.fechamento_dia', '29'), p('cartao.vencimento_dia', '7')];
 const ctx = { contas, categorias: [], hoje: HOJE, agoraISO: '2026-11-20T12:00:00Z' };
 const compra = (data: string, valor = 100, o: object = {}) =>
-  criarLancamento({ tipo: 'despesa', valor, descricao: 'Compra', contaId: 'cta_verde', data, quem: 'casal', ...o }, ctx);
+  criarLancamento({ tipo: 'despesa', valor, descricao: 'Compra', contaId: 'cta_verde', data, quem: 'casal', avulso: false, ...o }, ctx);
 
 describe('em qual fatura cai a compra (SPEC 6.3)', () => {
   it('teste 1: um dia antes do fechamento → fatura do mês; no dia do fechamento → a seguinte', () => {
@@ -54,6 +54,11 @@ describe('parcelamento (teste 2)', () => {
     expect(new Set(r.lancamentos.map((l) => l.fatura_id)).size).toBe(3);
     expect(r.faturasNovas.map((f) => f.competencia)).toEqual(['2026-12', '2027-01', '2027-02']);
     expect(r.parcelamento).toMatchObject({ parcelas: 3, valor_total: 300, primeira_fatura: '2026-12' });
+  });
+
+  it('compra lançada à mão (prevista, D99) cria parcelas previstas', () => {
+    const r = criarParcelamento({ base: compra('2026-11-20', 300, { avulso: true }), parcelas: 3, parametros: params, faturas: [], hoje: HOJE });
+    expect(r.lancamentos.map((l) => l.status)).toEqual(['previsto', 'previsto', 'previsto']);
   });
 
   it('3× R$ 100,01 ajusta os centavos na última parcela', () => {
@@ -135,6 +140,16 @@ describe('recalcular fatura (pagar, desfazer pagamento)', async () => {
     const r2 = recalcularFatura(r1.fatura, [...r1.lancamentosAlterados, { ...pg, excluido: true }], HOJE);
     expect(r2.fatura.status).toBe('aberta');
     expect(r2.lancamentosAlterados[0]).toMatchObject({ status: 'agendado', data_caixa: '2026-12-07' });
+  });
+
+  it('compra avulsa que a fatura não confirmou continua prevista mesmo com a fatura paga (D99)', () => {
+    const ls = [compra('2026-11-10', 300), compra('2026-11-12', 50, { avulso: true })];
+    const s = sincronizarFaturas({ contas, faturas: [], lancamentos: ls, parametros: params, hoje: HOJE });
+    const fatura = s.faturasNovas[0];
+    const pg = { ...criarLancamento({ tipo: 'transferencia', valor: 350, descricao: 'Pg', contaId: 'cta_azul', contaDestinoId: 'cta_verde', data: HOJE, quem: 'casal' }, ctx), fatura_id: fatura.id };
+    const r = recalcularFatura(fatura, [...s.lancamentosAlterados, pg], HOJE);
+    expect(r.fatura.status).toBe('paga');
+    expect(r.lancamentosAlterados.map((l) => [l.valor, l.status])).toEqual([[300, 'realizado']]);
   });
 });
 

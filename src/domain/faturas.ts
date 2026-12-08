@@ -197,7 +197,8 @@ export function criarParcelamento(p: {
       ...p.base,
       id: i === 0 ? p.base.id : novoId('lan'),
       valor: valorC / 100,
-      status: 'agendado',
+      // Compra lançada à mão entra prevista (D99): a fatura importada confirma cada parcela.
+      status: p.base.status === 'previsto' ? 'previsto' : 'agendado',
       data_caixa: fatura.data_vencimento,
       fatura_id: fatura.id,
       parcelamento_id: parcelamentoId,
@@ -292,6 +293,10 @@ export function faturasEmAberto(cartaoId: string, faturas: Fatura[]): Fatura[] {
  * - pagos > 0 → `paga_parcial`, compras voltam/continuam agendadas;
  * - nada pago → `aberta` ou `fechada` pela data.
  */
+/** Compra de cartão lançada à mão e ainda não confirmada por fatura (D99). */
+export const eAvulsaPrevista = (l: Lancamento) =>
+  l.status === 'previsto' && !l.recorrencia_id && !l.parcelamento_id && !l.conciliado && l.tipo !== 'transferencia';
+
 export function recalcularFatura(
   fatura: Fatura,
   lancamentos: Lancamento[],
@@ -310,6 +315,9 @@ export function recalcularFatura(
     status = 'paga';
     const dataPg = pagamentos.map((l) => l.data_caixa).sort().at(-1)!;
     for (const l of itens) {
+      // Compra avulsa que a fatura não confirmou continua prevista (D99):
+      // pagar a fatura não prova que ela aconteceu.
+      if (eAvulsaPrevista(l)) continue;
       if (l.status !== 'realizado' || l.data_caixa !== dataPg) {
         alterados.push({ ...l, status: 'realizado', data_caixa: dataPg, atualizado_em: agoraISO });
       }

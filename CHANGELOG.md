@@ -1,5 +1,14 @@
 # Changelog
 
+## O assistente lança sozinho + compra no cartão começa prevista — 08/12/2026
+- **Fim das centenas de pendências.** O que o assistente (segundo cérebro) manda para a Caixa de entrada agora entra **sozinho** quando você abre o app. Nada de tocar em "Aceitar".
+- **Dá para saber quem decidiu:** o que entrou assim mostra **"pelo Claude"** no Extrato e um aviso no detalhe. Se você abrir e tocar em **Salvar alterações**, a marca sai e a decisão passa a ser sua. Para ver só os dele: Extrato › busca › "claude".
+- O app continua conferindo tudo antes de lançar: não duplica o que já existe (o mesmo gasto visto no extrato e no comprovante vira um só), põe na fatura certa e cria as parcelas futuras.
+- **Fica em Revisar só o que precisa de você:** empréstimo (precisa cadastrar a dívida), item sem valor ou sem conta, transferência sem a outra conta, e o que parece já lançado mas não dá para ter certeza.
+- **Compra no cartão lançada antes da fatura entra prevista** (antes entrava agendada). Quando a fatura chega (importada no app ou mandada para o assistente), ela vira **agendada**; quando a fatura é paga, **realizada**.
+- **Compra que não aparece em duas faturas** (ex.: assinatura cancelada) volta em Revisar › "Isso aconteceu?": "Não apareceu em duas faturas. Foi cancelada?".
+- Teste no celular: abra o app e espere carregar. As pendências da Semana devem cair de ~440 para poucas. Extrato › mês de outubro › veja os lançamentos "pelo Claude". Depois lance um gasto no cartão: o status deve ser "previsto".
+
 ## Projeto ou área aparece de novo — 04/12/2026
 - O campo **Projeto ou área** (Lançar e detalhe do lançamento) voltou a listar os projetos e áreas do índice. O app procurava uma coluna chamada exatamente "Nome"; agora aceita cabeçalhos como "Área (mesmo nome da pasta)" e "Projeto (mesmo nome da pasta)".
 - Se a leitura não achar nada, o app avisa em vez de guardar uma lista vazia.

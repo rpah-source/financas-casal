@@ -15,6 +15,7 @@ import { criarLancamento, duplicarLancamento, type NovoLancamento } from '../dom
 import { gerarParcelasDivida, gerarPrevistos } from '../domain/recorrencias';
 import { casarComPrevisto, procurarPrevisto } from '../domain/casamento';
 import { statusInicial } from '../domain/status';
+import { comTag, itensAutomaticos, planejarAceiteAutomatico, TAG_CLAUDE } from '../domain/importacao/automatico';
 import {
   cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaParaPagamento, obterFatura, recalcularFatura, sincronizarFaturas, type Fatura,
 } from '../domain/faturas';
@@ -27,7 +28,7 @@ import { lerOFX } from '../domain/importacao/ofx';
 import { acharTabela, detectarPerfil, lerCSV, separarCSV, type PerfilCSV } from '../domain/importacao/csv';
 import { lerTexto } from '../domain/importacao/texto';
 import { atualizarComImportado, conciliar } from '../domain/importacao/conciliacao';
-import { lancamentoDaCaixa, previaCaixa, type PreviaCaixa } from '../domain/importacao/caixa';
+import { importacaoDoItem, lancamentoDaCaixa, previaCaixa, type PreviaCaixa } from '../domain/importacao/caixa';
 import { regraCasa } from '../domain/regras';
 import { completarParcelasDaFatura } from '../domain/parcelasFatura';
 import { baixarParcelasPagas, criarDivida, type NovaDivida } from '../domain/dividas';
@@ -155,6 +156,7 @@ export class App {
       await this.gerarPrevistos();
       await this.sincronizarCartoes();
       await this.completarParcelas();
+      await this.aceitarAutomatico();
       if (this.estado.modo === 'google' && this.estado.ids?.planilha) {
         await this.armazem.gravar(`base:${this.estado.ids.planilha}`, base).catch(() => {});
       }
@@ -773,7 +775,10 @@ export class App {
 
   private contextoCaixa() {
     const base = this.estado.base!;
-    return { contas: base.contas, categorias: base.categorias, regras: base.regras, pessoas: lerPessoas(base.parametros, this.estado.hoje), hoje: this.estado.hoje };
+    return {
+      contas: base.contas, categorias: base.categorias, regras: base.regras, pessoas: lerPessoas(base.parametros, this.estado.hoje),
+      hoje: this.estado.hoje, importacoes: base.importacoes,
+    };
   }
 
   previaCaixa(item: RegistroGenerico) {
@@ -781,10 +786,11 @@ export class App {
   }
 
   /** Aceita um item da caixa de entrada: vira lançamento e o item fica "aceito". */
-  async aceitarCaixa(item: RegistroGenerico, ajustes: Partial<PreviaCaixa> = {}): Promise<Lancamento> {
+  async aceitarCaixa(item: RegistroGenerico, ajustes: Partial<PreviaCaixa> = {}, tag?: string): Promise<Lancamento> {
     const base = this.estado.base!;
-    const l = lancamentoDaCaixa(item, this.contextoCaixa(), ajustes);
-    const imp = base.importacoes.find((i) => i.id === item.importacao_id);
+    const l0 = lancamentoDaCaixa(item, this.contextoCaixa(), ajustes);
+    const l = tag ? { ...l0, tags: comTag(l0.tags, tag) } : l0;
+    const imp = importacaoDoItem(item, base.importacoes);
     const faturaId = l.tipo !== 'transferencia' ? ((imp?.fatura_id as string) || null) : null;
     const salvo = await this.lancar(l, { faturaId, regraId: previaCaixa(item, this.contextoCaixa()).regraId });
     await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: salvo.id }]);
@@ -814,7 +820,7 @@ export class App {
       }
       const conta = base.contas.find((c) => c.id === l.conta_id);
       if (conta?.tipo === 'cartao') {
-        const imp = base.importacoes.find((i) => i.id === item.importacao_id);
+        const imp = importacaoDoItem(item, base.importacoes);
         let f = faturas.find((x) => x.id === imp?.fatura_id);
         if (!f) {
           const ciclo = cicloDaCompra(conta.id, l.data_competencia, base.parametros);
@@ -827,7 +833,8 @@ export class App {
             }
           }
         }
-        if (f) l = { ...l, fatura_id: f.id, data_caixa: f.data_vencimento, status: f.status === 'paga' ? 'realizado' : 'agendado' };
+        // Compra avulsa (sem fatura que confirme) continua prevista (D99).
+        if (f) l = { ...l, fatura_id: f.id, data_caixa: f.data_vencimento, status: l.status === 'previsto' ? 'previsto' : f.status === 'paga' ? 'realizado' : 'agendado' };
       }
       lote.push(l);
       aceitos.push({ ...item, status: 'aceito', lancamento_id: l.id });
@@ -845,6 +852,48 @@ export class App {
       if (await this.aceitarCaixa(t).then(() => true, () => false)) transfOk++;
     }
     return lote.length + transfOk;
+  }
+
+  /**
+   * Aceite automático (D100): o que o assistente escreveu na caixa de entrada
+   * entra sozinho ao abrir o app, com a tag "claude". Fica em Revisar só o
+   * que o app não decide com segurança. Devolve quantos itens entraram.
+   */
+  async aceitarAutomatico(): Promise<number> {
+    const base = this.estado.base;
+    if (!base || !this.repo) return 0;
+    const itens = itensAutomaticos(base.caixaEntrada);
+    if (!itens.length) return 0;
+    try {
+      const plano = planejarAceiteAutomatico({
+        itens, lancamentos: base.lancamentos, faturas: base.faturas, caixaEntrada: base.caixaEntrada,
+        parametros: base.parametros, recorrencias: base.recorrencias, ctx: this.contextoCaixa(),
+        janelaDias: lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5),
+      });
+      const alt = new Map(plano.alterados.map((l) => [l.id, l]));
+      this.set({
+        base: {
+          ...this.estado.base!,
+          faturas: [...this.estado.base!.faturas, ...plano.faturasNovas],
+          lancamentos: [...this.estado.base!.lancamentos.map((l) => alt.get(l.id) ?? l), ...plano.novos],
+        },
+      });
+      await this.escrever(async () => {
+        if (plano.faturasNovas.length) await this.repo!.inserir('Faturas', plano.faturasNovas as unknown as Registro[]);
+        if (plano.alterados.length) await this.repo!.atualizarVarios('Lancamentos', plano.alterados as unknown as Registro[]);
+        if (plano.novos.length) await this.repo!.inserir('Lancamentos', plano.novos as unknown as Registro[]);
+      });
+      await this.atualizarCaixa(plano.aceitos);
+      if (plano.novos.some((l) => l.parcela_num)) await this.completarParcelas();
+      let transf = 0;
+      for (const t of plano.transferencias) {
+        // Sem a outra conta não dá para lançar: fica em Revisar.
+        if (await this.aceitarCaixa(t, {}, TAG_CLAUDE).then(() => true, () => false)) transf++;
+      }
+      return plano.aceitos.length + transf;
+    } catch {
+      return 0; // nada some: os itens continuam em Revisar
+    }
   }
 
   /** "É esse" (SPEC 8.4, item 2): atualiza o candidato com os dados do banco. */

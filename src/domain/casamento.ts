@@ -1,4 +1,5 @@
-import { diffDias } from './dates';
+import { diasNoMes, diffDias, montarData, partesData } from './dates';
+import { eAvulsaPrevista } from './faturas';
 import { similaridade } from './similaridade';
 import { statusInicial } from './status';
 import type { Conta, DataISO, Lancamento, RegistroGenerico } from './types';
@@ -62,7 +63,21 @@ export function casarComPrevisto(previsto: Lancamento, novo: Lancamento, ctx: { 
  * parcela de compra parcelada, que só "acontece" no vencimento da fatura dela
  * (DECISIONS D98) — antes disso, quem confirma é a importação da fatura.
  */
-export const dataDoPrevisto = (l: Lancamento): DataISO => (l.parcelamento_id ? l.data_caixa : l.data_competencia);
+export const dataDoPrevisto = (l: Lancamento): DataISO => {
+  if (l.parcelamento_id) return l.data_caixa;
+  // Compra avulsa no cartão (D99): espera duas faturas — a dela e a seguinte.
+  // Só pergunta "Isso aconteceu?" depois do vencimento da fatura seguinte
+  // (ex.: assinatura cancelada que nunca veio).
+  if (l.fatura_id && eAvulsaPrevista(l)) return mesSeguinte(l.data_caixa);
+  return l.data_competencia;
+};
+
+function mesSeguinte(d: DataISO): DataISO {
+  const { ano, mes, dia } = partesData(d);
+  const a = mes === 12 ? ano + 1 : ano;
+  const m = mes === 12 ? 1 : mes + 1;
+  return montarData(a, m, Math.min(dia, diasNoMes(a, m)));
+}
 
 export function previstosVencidos(lancamentos: Lancamento[], hoje: DataISO, janelaDias: number): Lancamento[] {
   return lancamentos

@@ -2,11 +2,19 @@
 
 Como outros sistemas (ex.: a rotina do segundo cérebro, o assistente Claude) podem
 escrever na planilha **Finanças do Casal — Base** sem quebrar nada.
-Atualizado em 20/11/2026.
+Atualizado em 08/12/2026.
 
 ## Regra de ouro
 Fontes externas escrevem **só** nas abas `CaixaEntrada` e `Importacoes`. Nunca em
-`Lancamentos`. O app mostra cada item em **Revisar** e só lança quando o usuário aceita.
+`Lancamentos`. Desde 08/12/2026 (DECISIONS D100) o app **lança sozinho**, ao abrir, o
+que fontes externas escrevem na CaixaEntrada, com a tag `claude` no lançamento. Fica em
+**Revisar** só o que ele não consegue decidir com segurança (empréstimo, sem valor ou
+conta, transferência sem a outra conta, parecido com algo já lançado).
+
+Para o app saber que o item veio de uma fatura ou extrato (e não de um comprovante
+avulso), ponha em `doc` o **mesmo link** do arquivo registrado em `Importacoes`. Na fatura,
+o `nome_arquivo` começa com `AAAA-MM – Fatura – …` (mês do vencimento). Compra de cartão
+sem fatura correspondente entra **prevista** (D99).
 
 ## CaixaEntrada — uma linha por gasto ou entrada
 | coluna | preencher? | formato |

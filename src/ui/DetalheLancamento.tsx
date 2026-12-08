@@ -10,6 +10,7 @@ import { Anexos } from './Anexos';
 import { BlocoEmprestimo } from './Divida';
 import { CATEGORIA_EMPRESTIMO } from '../domain/categoriasPadrao';
 import { ddmm } from '../domain/dates';
+import { feitoPeloClaude, semTag, TAG_CLAUDE } from '../domain/importacao/automatico';
 
 /** Detalhe e edição de um lançamento (SPEC 10.3). */
 export function DetalheLancamento({ l, fechar }: { l: Lancamento; fechar: () => void }) {
@@ -47,6 +48,8 @@ export function DetalheLancamento({ l, fechar }: { l: Lancamento; fechar: () => 
         valor,
         data_caixa: e.data_caixa === l.data_competencia ? e.data_competencia : e.data_caixa,
         projeto_id: proj?.tipo === 'projeto' ? proj.id : null,
+        // Salvou aqui = agora a decisão é sua: sai a marca "pelo Claude" (D100).
+        tags: semTag(e.tags, TAG_CLAUDE),
       });
       toast({ texto: 'Alterações salvas' });
       fechar();
@@ -70,6 +73,9 @@ export function DetalheLancamento({ l, fechar }: { l: Lancamento; fechar: () => 
         {l.conciliado ? ' · conciliado' : ''}
         {l.descricao_original ? ` · no banco: "${l.descricao_original}"` : ''}
       </p>
+      {feitoPeloClaude(l) && (
+        <p class="aviso-claude">Lançado pelo Claude, ainda não revisado por você. Ao salvar aqui, passa a ser decisão sua.</p>
+      )}
       {(fatura || l.parcela_total) && (
         <p class="discreto">
           {fatura ? `Fatura de ${nomeFatura(fatura)} (vence ${ddmm(fatura.data_vencimento)}, ${fatura.status === 'paga' ? 'paga' : fatura.status === 'paga_parcial' ? 'paga parcialmente' : fatura.status})` : ''}

@@ -113,7 +113,7 @@ function Formulario(p: {
   }, [categoria, manuais, contas, tipo]);
   const conta = contaId ?? contaAuto;
   const tipoConta = contas.find((c) => c.id === conta)?.tipo;
-  const status = statusManual || statusInicial({ tipo, tipoConta, data, hoje });
+  const status = statusManual || statusInicial({ tipo, tipoConta, data, hoje, avulso: true });
 
   // Sugestões de "Onde?" a partir do que já foi lançado.
   const recentes = useMemo(() => {

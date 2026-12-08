@@ -597,3 +597,13 @@ button.fatura > span { display: block; }
 .lista-detalhes dt { color: var(--texto-suave); font-size: 14px; }
 .lista-detalhes dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .linha-bloco .detalhe-linha, .lista-barras .detalhe-linha { white-space: normal; overflow: visible; text-overflow: clip; }
+
+/* Lançamento feito pelo Claude, ainda não revisado (D100). */
+.aviso-claude {
+  background: #FBEFD9;
+  color: #9A5B00;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  margin: 8px 0;
+}

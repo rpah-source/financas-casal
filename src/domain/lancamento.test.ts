@@ -13,13 +13,13 @@ const categorias = categoriasPadrao() as unknown as Categoria[];
 const ctx = { contas, categorias, hoje: '2026-11-19', agoraISO: '2026-11-19T12:00:00Z' };
 
 describe('criar lançamento', () => {
-  it('gasto no cartão entra agendado; natureza vem da categoria', () => {
-    const l = criarLancamento(
-      { tipo: 'despesa', valor: 39.9, descricao: 'Streaming', contaId: 'cta_verde', data: '2026-11-19', quem: 'casal', categoria: 'Assinaturas' },
-      ctx,
-    );
-    expect(l).toMatchObject({ status: 'agendado', natureza: 'fixa', origem: 'manual', excluido: false });
+  it('gasto no cartão lançado à mão entra previsto (D99); natureza vem da categoria', () => {
+    const n = { tipo: 'despesa' as const, valor: 39.9, descricao: 'Streaming', contaId: 'cta_verde', data: '2026-11-19', quem: 'casal' as const, categoria: 'Assinaturas' };
+    const l = criarLancamento(n, ctx);
+    expect(l).toMatchObject({ status: 'previsto', natureza: 'fixa', origem: 'manual', excluido: false });
     expect(l.id).toMatch(/^lan_/);
+    // Confirmado pelo banco (não avulso) → agendado.
+    expect(criarLancamento({ ...n, avulso: false }, ctx).status).toBe('agendado');
   });
 
   it('gasto na conta hoje = realizado; no futuro = agendado', () => {

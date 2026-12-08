@@ -24,6 +24,8 @@ export interface NovoLancamento {
   tags?: string | null;
   observacao?: string | null;
   origem?: Origem;
+  /** Compra de cartão ainda sem fatura que confirme (D99). Padrão: manual e texto. */
+  avulso?: boolean;
 }
 
 export function criarLancamento(
@@ -48,7 +50,12 @@ export function criarLancamento(
   return {
     id: novoId('lan'),
     tipo: n.tipo,
-    status: n.status ?? statusInicial({ tipo: n.tipo, tipoConta, data: n.data, hoje: ctx.hoje, origem: n.origem }),
+    status:
+      n.status ??
+      statusInicial({
+        tipo: n.tipo, tipoConta, data: n.data, hoje: ctx.hoje, origem: n.origem,
+        avulso: n.avulso ?? ['manual', 'texto', undefined].includes(n.origem),
+      }),
     descricao: n.descricao.trim() || null,
     descricao_original: null,
     valor: Math.round(n.valor * 100) / 100,
@@ -85,7 +92,7 @@ export function duplicarLancamento(l: Lancamento, ctx: { contas: Conta[]; hoje: 
     id: novoId('lan'),
     data_competencia: ctx.hoje,
     data_caixa: ctx.hoje,
-    status: statusInicial({ tipo: l.tipo, tipoConta, data: ctx.hoje, hoje: ctx.hoje }),
+    status: statusInicial({ tipo: l.tipo, tipoConta, data: ctx.hoje, hoje: ctx.hoje, avulso: true }),
     origem: 'manual',
     descricao_original: null,
     chave_dedupe: null,

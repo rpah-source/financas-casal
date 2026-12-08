@@ -20,6 +20,26 @@ export interface ContextoCaixa {
   pessoas: { pessoa1: string; pessoa2: string };
   hoje: DataISO;
   agoraISO?: string;
+  /** Para saber se o item veio de uma fatura/extrato (D99). */
+  importacoes?: RegistroGenerico[];
+}
+
+/** Tira o "?usp=..." e a barra final: o mesmo arquivo do Drive pode vir com ou sem. */
+export const chaveDoc = (u: unknown) => String(u ?? '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+
+/**
+ * Importação de onde o item saiu: pelo `importacao_id` ou, para o que o
+ * assistente escreveu, pelo link do arquivo (`doc`) igual ao da importação.
+ */
+export function importacaoDoItem(item: RegistroGenerico, importacoes: RegistroGenerico[] = []): RegistroGenerico | undefined {
+  const ativas = importacoes.filter((i) => i.excluido !== true && String(i.excluido).toUpperCase() !== 'TRUE');
+  if (item.importacao_id) {
+    const porId = ativas.find((i) => i.id === item.importacao_id);
+    if (porId) return porId;
+  }
+  const doc = chaveDoc(item.doc);
+  if (!doc) return undefined;
+  return ativas.find((i) => chaveDoc(i.doc) === doc);
 }
 
 export interface PreviaCaixa {
@@ -114,6 +134,9 @@ export function lancamentoDaCaixa(item: RegistroGenerico, ctx: ContextoCaixa, aj
   if (!p.contaId) throw new Error(p.tipo === 'transferencia' ? 'Escolha de qual conta veio a transferência' : 'Escolha a conta');
   if (p.tipo === 'transferencia' && !p.contaDestinoId) throw new Error('Escolha para qual conta foi a transferência');
   const importado = item.fonte === 'importacao';
+  // Veio de fatura/extrato → já confirmado pelo banco. Senão (comprovante,
+  // pedido no chat) é compra avulsa: no cartão entra prevista (D99).
+  const avulso = !importado && !importacaoDoItem(item, ctx.importacoes);
   const l = criarLancamento(
     {
       tipo: p.tipo,
@@ -126,6 +149,7 @@ export function lancamentoDaCaixa(item: RegistroGenerico, ctx: ContextoCaixa, aj
       categoria: p.categoria,
       subcategoria: p.subcategoria,
       origem: importado ? 'importacao' : 'caixa_entrada',
+      avulso,
     },
     { contas: ctx.contas, categorias: ctx.categorias, hoje: ctx.hoje, agoraISO: ctx.agoraISO },
   );

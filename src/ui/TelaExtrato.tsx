@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { nomeMesLongo, partesData } from '../domain/dates';
+import { feitoPeloClaude } from '../domain/importacao/automatico';
 import { agruparPorDia, filtrarLancamentos, totalFiltro, type FiltroExtrato } from '../domain/filtros';
 import { formatarBRL } from '../domain/money';
 import { lerPessoas } from '../domain/parametros';
@@ -214,7 +215,7 @@ function LinhaLancamento(p: {
   const detalhe =
     l.tipo === 'transferencia'
       ? `${p.conta} → ${p.destino ?? ''}`
-      : [l.subcategoria || l.categoria || 'Sem categoria', p.conta, l.parcela_total ? `${l.parcela_num}/${l.parcela_total}` : ''].filter(Boolean).join(' · ');
+      : [l.subcategoria || l.categoria || 'Sem categoria', p.conta, l.parcela_total ? `${l.parcela_num}/${l.parcela_total}` : '', feitoPeloClaude(l) ? 'pelo Claude' : ''].filter(Boolean).join(' · ');
   const inicial = (l.categoria || (l.tipo === 'transferencia' ? '⇄' : '?')).slice(0, 1).toUpperCase();
 
   return (

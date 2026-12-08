@@ -15,6 +15,7 @@ import { DetalheLancamento } from './DetalheLancamento';
 import { useApp } from './useApp';
 import { resumoParcela } from '../domain/parcelasFatura';
 import { dataDoPrevisto } from '../domain/casamento';
+import { eAvulsaPrevista } from '../domain/faturas';
 
 const CHAVE_MANTIDOS = 'fc.mantidos';
 const CHAVE_ORDEM = 'fc.ordem_caixa';
@@ -827,7 +828,11 @@ function ItemVencido({ l, sel, rodar, ajustar }: { l: Lancamento; sel: Selecao; 
       ) : (
         <>
           <p><strong>{l.descricao || l.categoria}</strong> · {formatarBRL(l.valor)}</p>
-          <p class="discreto">Previsto para {ddmm(dataDoPrevisto(l))} · {conta}</p>
+          <p class="discreto">
+            {l.fatura_id && eAvulsaPrevista(l)
+              ? `Compra de ${ddmm(l.data_competencia)} no ${conta} que não apareceu em duas faturas. Foi cancelada?`
+              : `Previsto para ${ddmm(dataDoPrevisto(l))} · ${conta}`}
+          </p>
           <div class="linha-botoes tres">
             <button type="button" class="botao-primario" onClick={() => rodar(() => app.resolverVencido(l, 'sim'), 'Lançado como realizado')}>Sim</button>
             <button type="button" class="botao-secundario" onClick={() => rodar(() => app.resolverVencido(l, 'nao'), 'Marcado como não aconteceu')}>Não</button>

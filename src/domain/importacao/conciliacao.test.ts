@@ -91,7 +91,11 @@ describe('casamentos e sugestões', () => {
   });
 
   it('lançados no app que não estão na fatura', () => {
-    const ls = [criarLancamento({ tipo: 'despesa', valor: 99, descricao: 'esquecido', contaId: 'cta_verde', data: '2026-11-10', quem: 'casal' }, ctxL)];
+    const ls = [
+      criarLancamento({ tipo: 'despesa', valor: 99, descricao: 'esquecido', contaId: 'cta_verde', data: '2026-11-10', quem: 'casal', avulso: false }, ctxL),
+      // Prevista (D99): ainda pode vir na fatura seguinte, então não aparece aqui.
+      criarLancamento({ tipo: 'despesa', valor: 20, descricao: 'prevista', contaId: 'cta_verde', data: '2026-11-10', quem: 'casal' }, ctxL),
+    ];
     const params: Parametro[] = [
       { chave: 'cartao.fechamento_dia', escopo: 'cta_verde', valor: '28', vigente_desde: '2000-01-01' },
       { chave: 'cartao.vencimento_dia', escopo: 'cta_verde', valor: '6', vigente_desde: '2000-01-01' },

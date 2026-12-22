@@ -3,7 +3,7 @@ import type { Registro } from '../domain/linhas';
 import type { NomeAba } from '../domain/schema';
 import type { Armazem } from './armazem';
 import { erroTemporario } from './fonte';
-import type { Repositorio } from './repositorio';
+import type { Conhecidos, Repositorio } from './repositorio';
 
 /**
  * Fila offline (SPEC 4.3): escritas que falham por falta de conexão ou
@@ -15,6 +15,11 @@ export interface Escrita {
   aba: NomeAba;
   registros: Registro[];
   em: string;
+  /**
+   * Como o app conhecia cada registro quando decidiu a edição. Vai junto da escrita
+   * para que, mesmo enviada horas depois, ela só grave o que o app mudou.
+   */
+  antes?: Conhecidos;
 }
 
 const CHAVE = 'fila-escritas';
@@ -23,6 +28,10 @@ export class RepositorioComFila implements Repositorio {
   private fila: Escrita[] = [];
   private pronta: Promise<void>;
   private ouvintes = new Set<(n: number) => void>();
+  /** Escritas e reenvios saem um de cada vez, na ordem em que foram pedidos. */
+  private vez: Promise<unknown> = Promise.resolve();
+  /** Conta as escritas pedidas (para saber se houve alguma durante uma leitura). */
+  private escritas = 0;
 
   constructor(private repo: Repositorio, private armazem: Armazem) {
     this.pronta = armazem.ler<Escrita[]>(CHAVE).then((f) => {
@@ -42,9 +51,13 @@ export class RepositorioComFila implements Repositorio {
   }
 
   async carregar(hoje: string): Promise<Base> {
-    await this.pronta;
-    await this.reenviar().catch(() => {});
-    return this.repo.carregar(hoje);
+    for (let tentativa = 1; ; tentativa++) {
+      await this.reenviar().catch(() => {});
+      const antes = this.escritas;
+      const base = await this.repo.carregar(hoje);
+      // O usuário salvou algo durante a leitura: o que foi lido já está velho, lê de novo.
+      if (antes === this.escritas || tentativa === 3) return base;
+    }
   }
 
   inserir(aba: NomeAba, registros: Registro[]) {
@@ -52,16 +65,25 @@ export class RepositorioComFila implements Repositorio {
   }
 
   atualizar(aba: NomeAba, registro: Registro) {
-    return this.escrever({ op: 'atualizar', aba, registros: [registro], em: new Date().toISOString() });
+    return this.atualizarVarios(aba, [registro]);
   }
 
   atualizarVarios(aba: NomeAba, registros: Registro[]) {
     if (!registros.length) return Promise.resolve();
-    return this.escrever({ op: 'atualizar', aba, registros, em: new Date().toISOString() });
+    const antes = this.repo.marcar?.(registros);
+    return this.escrever({ op: 'atualizar', aba, registros, em: new Date().toISOString(), antes });
+  }
+
+  versao() {
+    return this.repo.versao?.() ?? Promise.resolve(null);
   }
 
   /** Envia o que está na fila, em ordem. Para no primeiro erro temporário. */
-  async reenviar(): Promise<void> {
+  reenviar(): Promise<void> {
+    return this.naVez(() => this.esvaziar());
+  }
+
+  private async esvaziar() {
     await this.pronta;
     while (this.fila.length) {
       await this.executar(this.fila[0]);
@@ -70,13 +92,18 @@ export class RepositorioComFila implements Repositorio {
     }
   }
 
-  private async escrever(e: Escrita) {
+  private escrever(e: Escrita) {
+    this.escritas++;
+    return this.naVez(() => this.escreverAgora(e));
+  }
+
+  private async escreverAgora(e: Escrita) {
     await this.pronta;
     if (this.fila.length) {
       // Já há itens esperando: entra no fim para manter a ordem.
       this.fila.push(e);
       await this.salvar();
-      await this.reenviar().catch((err) => {
+      await this.esvaziar().catch((err) => {
         if (!erroTemporario(err)) throw err;
       });
       return;
@@ -84,15 +111,25 @@ export class RepositorioComFila implements Repositorio {
     try {
       await this.executar(e);
     } catch (err) {
-      if (!erroTemporario(err)) throw err;
+      if (!erroTemporario(err)) {
+        if (e.antes) this.repo.desmarcar?.(e.antes);
+        throw err;
+      }
       this.fila.push(e);
       await this.salvar();
     }
   }
 
+  /** Dois reenvios ao mesmo tempo mandariam um item duas vezes e perderiam o seguinte. */
+  private naVez<T>(f: () => Promise<T>): Promise<T> {
+    const r = this.vez.then(f);
+    this.vez = r.catch(() => {});
+    return r;
+  }
+
   private async executar(e: Escrita) {
     if (e.op === 'inserir') await this.repo.inserir(e.aba, e.registros);
-    else await this.repo.atualizarVarios(e.aba, e.registros);
+    else await this.repo.atualizarVarios(e.aba, e.registros, e.antes);
   }
 
   private async salvar() {

@@ -222,7 +222,7 @@ function Formulario(p: {
       const l = await app.lancar(lancamento, extra);
       toast({
         texto: antes ? 'Lançado no lugar do previsto' : extra?.parcelas ? `Lançado em ${extra.parcelas} parcelas` : 'Lançado',
-        acao: { rotulo: 'Desfazer', f: () => void (antes ? app.editar(antes) : app.excluir(l)) },
+        acao: { rotulo: 'Desfazer', f: () => void (antes ? app.editar(antes, l) : app.excluir(l)) },
       });
       // Empréstimo recebido: pergunta as parcelas antes de sair (DECISIONS D81).
       if (l.tipo === 'receita' && (emprestimo || l.categoria === CATEGORIA_EMPRESTIMO)) setDividaDe(l);

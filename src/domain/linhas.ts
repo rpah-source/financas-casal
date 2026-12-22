@@ -149,10 +149,26 @@ export function paraCelula(v: ValorRegistro): string | number | boolean {
   return v === null ? '' : v;
 }
 
-function mesmoValor(cel: Celula, nova: string | number | boolean): boolean {
+/** A célula já está exatamente como o app a gravaria? */
+export function mesmoValor(cel: Celula, nova: string | number | boolean): boolean {
   if (vazio(cel)) return nova === '';
   if (typeof cel === 'string' && typeof nova === 'string') return cel.trim() === nova;
   return cel === nova;
+}
+
+/** Dois valores de um campo são iguais? (vazio, null e ausente são a mesma coisa) */
+export const mesmoCampo = (a: unknown, b: unknown) => (a ?? '') === (b ?? '');
+
+/**
+ * Aplica em `atual` só o que mudou entre `visto` (o que estava na tela) e `novo` (o que
+ * foi salvo). Se a planilha foi recarregada com a tela aberta, o resto não volta atrás.
+ */
+export function aplicarMudancas<T extends object>(atual: T, visto: T, novo: T): T {
+  const r = { ...atual };
+  for (const k of new Set([...Object.keys(visto), ...Object.keys(novo)]) as Set<string & keyof T>) {
+    if (!mesmoCampo(visto[k], novo[k])) r[k] = novo[k];
+  }
+  return r;
 }
 
 /**

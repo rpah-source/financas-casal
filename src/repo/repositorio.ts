@@ -1,8 +1,8 @@
 import { montarBase, type Base, type Regravacao } from '../domain/base';
-import { lerAba, montarLinha, type AbaLida, type Registro } from '../domain/linhas';
+import { lerAba, mesmoCampo, mesmoValor, montarLinha, paraCelula, type AbaLida, type Registro } from '../domain/linhas';
 import { aba as specAba, ABAS, NOMES_ABAS, type NomeAba } from '../domain/schema';
 import type { Celula } from '../domain/valores';
-import type { FonteTabelas } from './fonte';
+import type { CelulaParaGravar, FonteTabelas } from './fonte';
 
 /**
  * Repositório (SPEC 4.2): carrega a planilha inteira, devolve o modelo e
@@ -12,14 +12,33 @@ export interface Repositorio {
   carregar(hoje: string): Promise<Base>;
   inserir(aba: NomeAba, registros: Registro[]): Promise<void>;
   atualizar(aba: NomeAba, registro: Registro): Promise<void>;
-  /** Várias edições com uma leitura da coluna id e uma escrita. */
-  atualizarVarios(aba: NomeAba, registros: Registro[]): Promise<void>;
+  /**
+   * Várias edições com uma leitura da coluna id e uma escrita. Só grava as células
+   * que mudaram em relação a `antes` (de `marcar`); sem ele, chama `marcar` na hora.
+   */
+  atualizarVarios(aba: NomeAba, registros: Registro[], antes?: Conhecidos): Promise<void>;
+  /**
+   * Anota que o app passou a conhecer estes registros assim e devolve como os
+   * conhecia antes. É síncrono: duas edições seguidas do mesmo registro (mesmo sem
+   * internet) se comparam uma com a outra, na ordem em que foram feitas.
+   */
+  marcar?(registros: Registro[]): Conhecidos;
+  /** A escrita falhou de vez: volta ao que `marcar` devolveu. */
+  desmarcar?(antes: Conhecidos): void;
+  /** Versão atual da planilha (muda a cada escrita, de qualquer fonte). */
+  versao?(): Promise<string | null>;
 }
+
+/**
+ * Um registro como o app o conhecia (por nome de coluna) antes de uma edição.
+ * Comparar com ele diz o que a edição mudou de verdade.
+ */
+export type Conhecidos = Record<string, Registro>;
 
 export class RepositorioPlanilha implements Repositorio {
   private cabecalhos: Partial<Record<NomeAba, string[]>> = {};
-  /** Última versão crua de cada linha, por id (para preservar colunas extras do usuário). */
-  private brutas = new Map<string, Celula[]>();
+  /** Cada registro (por id) como o app o conhece: última leitura mais as próprias edições. */
+  private conhecidos = new Map<string, Registro>();
 
   constructor(private fonte: FonteTabelas, private agora: () => string = () => new Date().toISOString()) {}
 
@@ -41,15 +60,14 @@ export class RepositorioPlanilha implements Repositorio {
     }
     const { base, regravar } = montarBase(lidas, hoje);
 
-    this.brutas.clear();
-    for (const nome of NOMES_ABAS) {
-      for (const l of lidas[nome]!.linhas) if (l.registro.id) this.brutas.set(String(l.registro.id), l.bruta);
-    }
+    this.conhecidos.clear();
+    for (const nome of NOMES_ABAS) this.marcar(lidas[nome]!.linhas.map((l) => l.registro));
     if (regravar.length) await this.regravar(regravar);
     return base;
   }
 
   async inserir(aba: NomeAba, registros: Registro[]): Promise<void> {
+    this.marcar(registros);
     const cab = await this.cabecalho(aba);
     const temId = Boolean(specAba(aba).prefixo);
     let novos = registros;
@@ -66,19 +84,38 @@ export class RepositorioPlanilha implements Repositorio {
     return this.atualizarVarios(aba, [registro]);
   }
 
-  async atualizarVarios(aba: NomeAba, registros: Registro[]): Promise<void> {
+  async atualizarVarios(aba: NomeAba, registros: Registro[], antes: Conhecidos = this.marcar(registros)): Promise<void> {
     if (!registros.length) return;
     const cab = await this.cabecalho(aba);
     // SPEC 5: relê a coluna id antes de editar, porque o usuário pode ter ordenado a planilha.
     const ids = await this.fonte.lerColuna(aba, cab.indexOf('id'));
-    const linhas = registros.map((registro) => {
-      const pos = ids.findIndex((v, i) => i > 0 && String(v) === String(registro.id));
-      if (pos < 0) throw new Error(`Não achei o registro ${registro.id} na aba ${aba}`);
-      const valores = montarLinha(cab, registro, this.brutas.get(String(registro.id)));
-      return { linha: pos + 1, valores, id: String(registro.id) };
+    const celulas = registros.flatMap((registro) => {
+      const id = String(registro.id);
+      const pos = ids.findIndex((v, i) => i > 0 && String(v) === id);
+      if (pos < 0) throw new Error(`Não achei o registro ${id} na aba ${aba}`);
+      return celulasDoRegistro(cab, registro, pos + 1, (coluna) => !antes[id] || !mesmoCampo(antes[id][coluna], registro[coluna]));
     });
-    await this.fonte.gravarLinhas(aba, linhas.map(({ linha, valores }) => ({ linha, valores })));
-    for (const l of linhas) this.brutas.set(l.id, l.valores);
+    await this.fonte.gravarCelulas(aba, celulas);
+  }
+
+  marcar(registros: Registro[]): Conhecidos {
+    const antes: Conhecidos = {};
+    for (const r of registros) {
+      const id = String(r.id ?? '');
+      if (!id) continue;
+      const conhecido = this.conhecidos.get(id);
+      if (conhecido) antes[id] = conhecido;
+      this.conhecidos.set(id, { ...conhecido, ...r });
+    }
+    return antes;
+  }
+
+  desmarcar(antes: Conhecidos) {
+    for (const [id, r] of Object.entries(antes)) this.conhecidos.set(id, r);
+  }
+
+  versao() {
+    return this.fonte.versao();
   }
 
   private async regravar(itens: Regravacao[]) {
@@ -89,16 +126,16 @@ export class RepositorioPlanilha implements Repositorio {
       // Linhas que já tinham id: confirma a posição relendo a coluna id.
       const idxId = cab.indexOf('id');
       const ids = idxId >= 0 ? await this.fonte.lerColuna(aba, idxId) : [];
-      const gravar = lista.map((it) => {
+      const gravar = lista.flatMap((it) => {
         const idOriginal = idxId >= 0 ? String(it.bruta[idxId] ?? '') : '';
         let linha = it.linha;
         if (idOriginal) {
           const pos = ids.findIndex((v, i) => i > 0 && String(v) === idOriginal);
           if (pos >= 0) linha = pos + 1;
         }
-        return { linha, valores: montarLinha(cab, it.registro, it.bruta) };
+        return celulasDoRegistro(cab, it.registro, linha, (coluna, i) => !mesmoValor(it.bruta[i], paraCelula(it.registro[coluna] ?? null)));
       });
-      await this.fonte.gravarLinhas(aba, gravar);
+      await this.fonte.gravarCelulas(aba, gravar);
     }
   }
 
@@ -114,4 +151,18 @@ export class RepositorioPlanilha implements Repositorio {
     }
     return this.cabecalhos[aba]!;
   }
+}
+
+/** Células do registro que precisam ser gravadas (colunas que o app não conhece ficam de fora). */
+function celulasDoRegistro(
+  cabecalho: string[],
+  registro: Registro,
+  linha: number,
+  mudou: (coluna: string, indice: number) => boolean,
+): CelulaParaGravar[] {
+  return cabecalho.flatMap((nome, i) => {
+    const coluna = nome.trim().toLowerCase();
+    if (!coluna || !(coluna in registro) || !mudou(coluna, i)) return [];
+    return [{ linha, coluna: i, valor: paraCelula(registro[coluna] ?? null) }];
+  });
 }

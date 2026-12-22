@@ -12,6 +12,7 @@ import { lerPessoas } from '../domain/parametros';
 import { ordenarCaixa, type OrdemCaixa, type PreviaCaixa } from '../domain/importacao/caixa';
 import { nomeFatura } from './Fatura';
 import { DetalheLancamento } from './DetalheLancamento';
+import { ComparaLancamento } from './ComparaLancamento';
 import { useApp } from './useApp';
 import { resumoParcela } from '../domain/parcelasFatura';
 import { dataDoPrevisto } from '../domain/casamento';
@@ -158,11 +159,10 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
                 {c && <CaixaSelecao sel={selSug} id={String(s.id)} rotulo={String(s.texto)} />}
                 <p><span class="discreto">No banco:</span> <strong>{String(s.texto)}</strong> · {formatarBRL(Number(s.valor))} · {ddmm(String(s.data))}</p>
                 {c ? (
-                  <p><span class="discreto">Parece ser:</span> <strong>{c.descricao || c.categoria}</strong> · {formatarBRL(c.valor)} · {ddmm(c.data_competencia)} · {conta(c.conta_id)?.nome}</p>
+                  <ComparaItem item={s} candidato={c} contaId={String(s.conta_id ?? '') || null} />
                 ) : (
                   <p class="discreto">O lançamento sugerido não existe mais.</p>
                 )}
-                {c && <MudouDe previsto={c} valor={Number(s.valor)} data={String(s.data)} />}
                 <div class="linha-botoes tres">
                   <button type="button" class="botao-primario" disabled={ocupado || !c} onClick={() => rodar(() => app.confirmarSugestao(s), 'Conciliado')}>É esse</button>
                   <button type="button" class="botao-secundario" disabled={ocupado || !c} onClick={() => setAjustando(s)}>Ajustar</button>
@@ -386,7 +386,7 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: R
       </button>
       {parecido && (
         <div class="cartao pergunta">
-          <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
+          <ComparaItem item={item} candidato={parecido} />
           <div class="linha-botoes">
             <button type="button" class="botao-primario" disabled={ocupado} onClick={() => rodar(() => app.vincularCaixa(item, parecido), item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado')}>É esse</button>
             <span class="discreto">Se não for, use Aceitar abaixo.</span>
@@ -418,36 +418,32 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: R
   );
 }
 
-/** O que mudou entre o previsto e o que veio: valor, data ou os dois. */
-function MudouDe({ previsto, valor, data }: { previsto: Lancamento; valor: number; data: string }) {
-  if (previsto.status !== 'previsto') return null;
-  const mudouValor = Math.abs(previsto.valor - valor) >= 0.005;
-  if (!mudouValor && previsto.data_competencia === data) return null;
+/** A comparação completa de um item da caixa com o lançamento que ele parece ser (D108). */
+function ComparaItem({ item, candidato, contaId }: { item: RegistroGenerico; candidato: Lancamento; contaId?: string | null }) {
+  const [{ base }, app] = useApp();
+  const p = app.previaCaixa(item);
+  const doc = item.doc || base!.importacoes.find((i) => i.id === item.importacao_id)?.doc;
   return (
-    <p class="discreto">
-      {mudouValor
-        ? <>O valor mudou de <strong>{formatarBRL(previsto.valor)}</strong> para <strong>{formatarBRL(valor)}</strong>.</>
-        : <>O valor é o mesmo; a data mudou de {ddmm(previsto.data_competencia)} para {ddmm(data)}.</>}
-    </p>
+    <ComparaLancamento candidato={candidato} doc={String(doc ?? '')}
+      chegou={{ texto: String(item.texto ?? ''), valor: p.valor ?? 0, data: p.data, contaId: contaId ?? p.contaId }} />
   );
 }
 
-/** "Parece ser: Luz prevista de 01/12 — o valor mudou de X para Y" (D107). */
+/** Conta prevista que parece ser este item, mesmo com outro valor (D107). */
 function PareceSerPrevisto({ item, previsto, contaId, rodar, ocupado, outro, depois }: {
   item: RegistroGenerico; previsto: Lancamento; contaId: string | null; ocupado?: boolean;
   rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; outro?: () => void; depois?: () => void;
 }) {
   const [, app] = useApp();
-  const p = app.previaCaixa(item);
   return (
     <div class="cartao pergunta">
-      <p>Parece ser: <strong>{previsto.descricao || previsto.categoria}</strong>, prevista para {ddmm(previsto.data_competencia)}.</p>
-      <MudouDe previsto={previsto} valor={p.valor ?? 0} data={p.data} />
+      <ComparaItem item={item} candidato={previsto} contaId={contaId} />
       <div class="linha-botoes">
         <button type="button" class="botao-primario" disabled={ocupado}
           onClick={() => { void rodar(() => app.confirmarPrevisto(item, previsto, contaId), 'Lançado no lugar do previsto'); depois?.(); }}>É esse</button>
         {outro && <button type="button" class="botao-secundario" disabled={ocupado} onClick={() => { outro(); depois?.(); }}>Não, é outro</button>}
       </div>
+      {outro && <p class="discreto">Se for outra compra e você quiser dar um nome a ela, toque em Ajustar.</p>}
     </div>
   );
 }
@@ -523,7 +519,7 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
       </div>
       {parecido && (
         <div class="cartao pergunta">
-          <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
+          <ComparaItem item={item} candidato={parecido} />
           <button type="button" class="botao-primario" onClick={async () => {
             await app.vincularCaixa(item, parecido);
             toast({ texto: item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado' });
@@ -835,7 +831,7 @@ function FolhaDetalheCaixa({ item, fechar, ajustar, rodar }: { item: RegistroGen
       {p.emprestimo && <p class="discreto">Empréstimo: entra no saldo, não conta como renda. Depois de lançar, o app pergunta as parcelas.</p>}
       {parecido && (
         <div class="cartao pergunta">
-          <p>Parece ser: <strong>{parecido.descricao || parecido.categoria}</strong> · {formatarBRL(parecido.valor)} · {ddmm(parecido.data_competencia)}, já lançado.</p>
+          <ComparaItem item={item} candidato={parecido} />
           <button type="button" class="botao-primario" onClick={() => { void rodar(() => app.vincularCaixa(item, parecido), item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado'); fechar(); }}>É esse (não lançar de novo)</button>
         </div>
       )}

@@ -78,6 +78,27 @@ function mesmaVaga(rec: RegistroGenerico, a: DataISO, b: DataISO): boolean {
   return a.slice(0, 7) === b.slice(0, 7);
 }
 
+/** Quantos dias antes do vencimento, no mês anterior, um pagamento ainda é "adiantado". */
+const ADIANTAMENTO = 7;
+
+/**
+ * Conta mensal paga nos últimos dias do mês anterior (D109): o pagamento já
+ * ocupa a vaga do mês seguinte, se a do mês em que caiu é de outro lançamento
+ * (ou nem existia). Sem isso a conta paga reapareceria como prevista.
+ */
+function pagaAdiantado(rec: RegistroGenerico, existentes: Lancamento[], data: DataISO): boolean {
+  if (rec.frequencia === 'semanal') return false;
+  return existentes.some((l) => {
+    if (l.status !== 'realizado' && l.status !== 'agendado') return false;
+    const antes = diffDias(l.data_competencia, data);
+    const mes = l.data_competencia.slice(0, 7);
+    if (antes <= 0 || antes > ADIANTAMENTO || mes === data.slice(0, 7)) return false;
+    const { ano, mes: m } = partesData(l.data_competencia);
+    const tinhaVaga = datasDaRecorrencia(rec, montarData(ano, m, 1), montarData(ano, m, diasNoMes(ano, m))).length > 0;
+    return !tinhaVaga || existentes.some((o) => o.id !== l.id && o.data_competencia.slice(0, 7) === mes);
+  });
+}
+
 export function gerarPrevistos(p: {
   recorrencias: RegistroGenerico[];
   lancamentos: Lancamento[];
@@ -94,7 +115,7 @@ export function gerarPrevistos(p: {
     // Idempotência: conta tudo que não foi excluído (em qualquer status, inclusive cancelado).
     const existentes = [...p.lancamentos, ...novos].filter((l) => l.recorrencia_id === rec.id && !l.excluido);
     for (const data of datasDaRecorrencia(rec, de, ate)) {
-      if (existentes.some((l) => mesmaVaga(rec, l.data_competencia, data))) continue;
+      if (existentes.some((l) => mesmaVaga(rec, l.data_competencia, data)) || pagaAdiantado(rec, existentes, data)) continue;
       const tipo = (rec.tipo as TipoLancamento) || 'despesa';
       const l: Lancamento = {
         id: novoId('lan'),

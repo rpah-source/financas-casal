@@ -14,17 +14,8 @@ import { cicloDaCompra, faturaParaPagamento, pagamentosDaFatura, totalFatura } f
 import { nomeFatura } from './Fatura';
 import { FormDivida } from './Divida';
 import { CATEGORIA_EMPRESTIMO } from '../domain/categoriasPadrao';
+import { ComparaLancamento } from './ComparaLancamento';
 import { useApp } from './useApp';
-import { diffDias } from '../domain/dates';
-
-const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
-function nomeDia(d: string, hoje: string): string {
-  const dif = diffDias(hoje, d);
-  if (dif === 0) return 'hoje';
-  if (dif === -1) return 'ontem';
-  if (dif === 1) return 'amanhã';
-  return `${DIAS_SEMANA[new Date(`${d}T12:00:00Z`).getUTCDay()]}, ${ddmm(d)}`;
-}
 
 type Aba = 'despesa' | 'receita' | 'transferencia';
 
@@ -473,16 +464,11 @@ function Formulario(p: {
 
       {pergunta && (
         <div class="cartao pergunta" role="alertdialog" aria-label="Lançamento previsto parecido" ref={mostrarNaTela}>
-          <p>
-            É <strong>{pergunta.previsto.descricao || 'o lançamento previsto'}</strong> (previsão de{' '}
-            {nomeDia(pergunta.previsto.data_competencia, hoje)}, {formatarBRL(pergunta.previsto.valor)})?
-          </p>
-          {Math.abs(pergunta.previsto.valor - pergunta.lancamento.valor) >= 0.005 && (
-            <p class="discreto">O valor mudou de <strong>{formatarBRL(pergunta.previsto.valor)}</strong> para <strong>{formatarBRL(pergunta.lancamento.valor)}</strong>.</p>
-          )}
+          <ComparaLancamento candidato={pergunta.previsto}
+            chegou={{ texto: pergunta.lancamento.descricao ?? '', valor: pergunta.lancamento.valor, data: pergunta.lancamento.data_competencia, contaId: pergunta.lancamento.conta_id }} />
           <div class="linha-botoes">
             <button type="button" class="botao-primario" disabled={salvando}
-              onClick={() => gravar(pergunta.lancamento, { ...pergunta.extra, casarCom: pergunta.previsto })}>Sim</button>
+              onClick={() => gravar(pergunta.lancamento, { ...pergunta.extra, casarCom: pergunta.previsto })}>É esse</button>
             <button type="button" class="botao-secundario" disabled={salvando}
               onClick={() => gravar(pergunta.lancamento, pergunta.extra)}>Não, é outro</button>
           </div>

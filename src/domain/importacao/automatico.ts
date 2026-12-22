@@ -1,6 +1,7 @@
 import { diffDias } from '../dates';
 import { cicloDaCompra, eAvulsaPrevista, obterFatura, type Fatura } from '../faturas';
 import { casarComPrevisto, diferencaDeValor, procurarPrevisto, sugerirPrevisto } from '../casamento';
+import { lugarTemOutrasCompras } from '../comparacao';
 import { similaridade } from '../similaridade';
 import type { Lancamento, Parametro, RegistroGenerico } from '../types';
 import { chaveDoc, importacaoDoItem, lancamentoDaCaixa, previaCaixa, type ContextoCaixa } from './caixa';
@@ -179,6 +180,10 @@ export function planejarAceiteAutomatico(p: {
       recorrencias: p.recorrencias ?? [], regras: p.ctx.regras, janelaDias: p.janelaDias,
     });
 
+    // Loja onde também se compram outras coisas: só valor igual casa sozinho (D108).
+    const casaSozinho = (prev: Lancamento) =>
+      Math.abs(prev.valor - l.valor) < 0.005 || !lugarTemOutrasCompras(prev, p.lancamentos, p.recorrencias ?? [], l.data_competencia);
+
     // 0) Previsto de recorrência (assinatura, conta fixa) que o banco (ou o usuário, D107) confirma.
     const idConfirmado = p.confirmados?.get(String(item.id));
     if (doBanco || idConfirmado) {
@@ -187,7 +192,7 @@ export function planejarAceiteAutomatico(p: {
         plano.ficam.push({ item, motivo: 'O previsto não está mais em aberto' });
         continue;
       }
-      if (prev && (idConfirmado || (prev.recorrencia_id && prev.conta_id === l.conta_id))) {
+      if (prev && (idConfirmado || (prev.recorrencia_id && prev.conta_id === l.conta_id && casaSozinho(prev)))) {
         if (l.quem === 'casal' && !item.quem) l = { ...l, quem: prev.quem };
         let casado = casarComPrevisto(prev, l, { contas: p.ctx.contas, hoje: p.ctx.hoje, agoraISO: agora });
         const f = faturaPara(casado, imp);

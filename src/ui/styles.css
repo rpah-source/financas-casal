@@ -619,3 +619,9 @@ button.fatura > span { display: block; }
   padding-bottom: 6px;
   transition: height 0.15s ease-out;
 }
+
+/* Comparação "o que chegou × o que está no app" (D108). */
+.comparacao { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.comparacao th, .comparacao td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--borda); vertical-align: top; }
+.comparacao thead th, .comparacao thead td { border-top: 0; color: var(--texto-suave); font-size: 13px; font-weight: 600; }
+.comparacao tbody th { text-align: left; color: var(--texto-suave); font-weight: 400; }

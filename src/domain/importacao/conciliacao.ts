@@ -1,5 +1,6 @@
 import { diffDias } from '../dates';
 import { diferencaDeValor, sugerirPrevisto } from '../casamento';
+import { lugarTemOutrasCompras } from '../comparacao';
 import type { Fatura } from '../faturas';
 import { novoId } from '../ids';
 import { aplicarRegras, regraCasa } from '../regras';
@@ -211,7 +212,9 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
         if (valorIgual(c) && dias(c) <= 2 && descParecida(c)) return true;
         if (c.status === 'previsto' && c.recorrencia_id) {
           const rec = ctx.recorrencias.find((r) => r.id === c.recorrencia_id);
-          return Boolean(rec?.padrao_banco) && regraCasa(String(rec!.padrao_banco), l.descricao) && dentroTol(c) && dias(c) <= ctx.janelaDias;
+          return Boolean(rec?.padrao_banco) && regraCasa(String(rec!.padrao_banco), l.descricao) && dentroTol(c) && dias(c) <= ctx.janelaDias &&
+            // Loja onde também se compram outras coisas: só valor igual casa sozinho (D108).
+            (valorIgual(c) || !lugarTemOutrasCompras(c, ctx.lancamentos, ctx.recorrencias, l.data));
         }
         return false;
       })

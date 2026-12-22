@@ -1,5 +1,11 @@
 # Changelog
 
+## Fotografia: a lista soma igual à linha tocada — 22/12/2026
+- Tocar numa linha da **Fotografia** (Mês ou Categorias) abre o Extrato **só com o que entra naquela conta**. Antes apareciam também cancelados e itens fora da análise (ex.: empréstimo recebido em "Entradas"), e a soma da lista podia não bater. O Extrato avisa "só o que conta na Fotografia"; "Limpar" volta a mostrar tudo.
+- Botões de abas e filtros um pouco maiores, mais fáceis de tocar.
+- Conferido: confirmar a sugestão de uma **entrada** e importar o mesmo extrato de novo não duplica o lançamento.
+- Teste no celular: Fotografia › toque em "Entradas". O total do Extrato deve ser igual ao da linha.
+
 ## O assistente lança sozinho + compra no cartão começa prevista — 08/12/2026
 - **Fim das centenas de pendências.** O que o assistente (segundo cérebro) manda para a Caixa de entrada agora entra **sozinho** quando você abre o app. Nada de tocar em "Aceitar".
 - **Dá para saber quem decidiu:** o que entrou assim mostra **"pelo Claude"** no Extrato e um aviso no detalhe. Se você abrir e tocar em **Salvar alterações**, a marca sai e a decisão passa a ser sua. Para ver só os dele: Extrato › busca › "claude".

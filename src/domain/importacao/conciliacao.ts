@@ -274,7 +274,7 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
 /** Casamento forte: o lançamento existente recebe os dados reais do banco. */
 export function atualizarComImportado(
   c: Lancamento,
-  l: LinhaImportada,
+  l: Pick<LinhaImportada, 'data' | 'descricao' | 'valor'>,
   p: { chave: string; conta: Conta; ctx: Pick<ContextoConciliacao, 'contas' | 'hoje' | 'importacaoId' | 'fatura'>; quem: Pessoa | null; agora: string },
 ): Lancamento {
   const cartao = p.conta.tipo === 'cartao';

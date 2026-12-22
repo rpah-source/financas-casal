@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { filtrarLancamentos, totalFiltro } from './filtros';
 import { calcularSemanadaSugerida, fotografiaDoMes } from './fotografia';
 import { itensDaNatureza, mesesAntes, parcelamentosAtivos, rankingCategorias, tabulacaoDividas } from './fotografiaDetalhe';
 import { ordenarCaixa } from './importacao/caixa';
@@ -56,6 +57,31 @@ describe('semanada sugerida (9.3)', () => {
     expect(sug.modoSemanada).toBe('sugerida');
     expect(sug.semanada).toBe(980);
     expect(sug.variavel.projecao).toBe(3920);
+  });
+});
+
+describe('linha da Fotografia abre o Extrato com a mesma soma (10.5)', () => {
+  const ls = [
+    lan({ tipo: 'receita', valor: 3000, natureza: 'nenhuma', categoria: 'Salário' }),
+    lan({ tipo: 'receita', valor: 5000, natureza: 'nenhuma', categoria: 'Empréstimo', excluir_da_analise: true }),
+    lan({ valor: 200, natureza: 'fixa' }),
+    lan({ valor: 80, natureza: 'fixa', status: 'cancelado' }),
+    lan({ valor: 900, natureza: 'fixa', excluir_da_analise: true }),
+  ];
+  const f = fotografiaDoMes({ mes: '2026-11', lancamentos: ls, recorrencias: [], parametros: params() });
+
+  it('Entradas: empréstimo recebido não aparece na lista aberta', () => {
+    const lista = filtrarLancamentos(ls, { mes: '2026-11', tipo: 'receita', soAnalise: true });
+    expect(totalFiltro(lista)).toEqual({ total: f.entradas.total, itens: 1 });
+  });
+
+  it('Fixas: cancelado e fora da análise não aparecem', () => {
+    const lista = filtrarLancamentos(ls, { mes: '2026-11', tipo: 'despesa', natureza: 'fixa', soAnalise: true });
+    expect(totalFiltro(lista)).toEqual({ total: -f.fixa.total, itens: 1 });
+  });
+
+  it('Extrato aberto direto continua mostrando tudo', () => {
+    expect(filtrarLancamentos(ls, { mes: '2026-11' })).toHaveLength(5);
   });
 });
 

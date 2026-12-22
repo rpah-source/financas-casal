@@ -312,11 +312,12 @@ body.sem-rolagem { overflow: hidden; }
   padding: 0;
 }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips-pessoa { margin-bottom: 12px; }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid var(--borda);
@@ -370,7 +371,7 @@ body.sem-rolagem { overflow: hidden; }
   margin-bottom: 8px;
 }
 .segmentos button {
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   background: none;
   border-radius: 10px;

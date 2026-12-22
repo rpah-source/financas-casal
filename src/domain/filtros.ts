@@ -1,4 +1,5 @@
 import type { DataISO, Lancamento, Natureza, Origem, Pessoa, StatusLancamento, TipoLancamento } from './types';
+import { entraNaAnalise } from './fotografia';
 import { normalizar } from './valores';
 
 /** Filtros do Extrato (SPEC 10.3). Vazio = não filtra. */
@@ -15,6 +16,8 @@ export interface FiltroExtrato {
   origem?: Origem | '';
   naoConciliados?: boolean;
   semCategoria?: boolean;
+  /** Só o que conta na Fotografia (sem cancelados nem `excluir_da_analise`): a lista soma igual à linha tocada. */
+  soAnalise?: boolean;
 }
 
 export function filtrarLancamentos(lancs: Lancamento[], f: FiltroExtrato): Lancamento[] {
@@ -31,6 +34,7 @@ export function filtrarLancamentos(lancs: Lancamento[], f: FiltroExtrato): Lanca
     .filter((l) => !f.origem || (l.origem ?? 'manual') === f.origem)
     .filter((l) => !f.naoConciliados || !l.conciliado)
     .filter((l) => !f.semCategoria || (l.tipo !== 'transferencia' && (!l.categoria || l.categoria === 'Sem categoria')))
+    .filter((l) => !f.soAnalise || entraNaAnalise(l))
     .filter(
       (l) =>
         !busca ||

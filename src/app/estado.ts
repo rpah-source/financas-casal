@@ -907,7 +907,7 @@ export class App {
     const q = String(item.quem ?? '');
     const novo = atualizarComImportado(
       c,
-      { data: String(item.data), descricao: String(item.descricao_original || item.texto || ''), valor: Number(item.valor), sentido: 'saida' },
+      { data: String(item.data), descricao: String(item.descricao_original || item.texto || ''), valor: Number(item.valor) },
       {
         chave: String(item.chave_dedupe ?? ''), conta, quem: q === 'pessoa1' || q === 'pessoa2' || q === 'casal' ? q : null, agora: new Date().toISOString(),
         ctx: { contas: base.contas, hoje: this.estado.hoje, importacaoId: String(item.importacao_id ?? ''), fatura },

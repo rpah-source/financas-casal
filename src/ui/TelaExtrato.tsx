@@ -64,6 +64,7 @@ export function TelaExtrato({ importar }: { importar: () => void }) {
   if (filtro.origem) ativos.push(NOME_ORIGEM[filtro.origem]);
   if (filtro.naoConciliados) ativos.push('não conciliados');
   if (filtro.semCategoria) ativos.push('sem categoria');
+  if (filtro.soAnalise) ativos.push('só o que conta na Fotografia');
   if (filtro.busca) ativos.push(`"${filtro.busca}"`);
 
   const andarMes = (delta: number) => {

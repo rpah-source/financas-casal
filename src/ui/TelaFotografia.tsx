@@ -56,7 +56,7 @@ function AbaMes({ mes, abrirExtrato }: { mes: string; abrirExtrato: (f: FiltroEx
   const s = foto.sugerida;
   const fixas = itensDaNatureza(base!.lancamentos, mes, 'fixa');
   const sonhos = itensDaNatureza(base!.lancamentos, mes, 'sonho');
-  const abrir = (natureza: Natureza | '', tipo: FiltroExtrato['tipo'] = 'despesa') => abrirExtrato({ mes, natureza, tipo });
+  const abrir = (natureza: Natureza | '', tipo: FiltroExtrato['tipo'] = 'despesa') => abrirExtrato({ mes, natureza, tipo, soAnalise: true });
   const v = foto.variavel;
   // Projeção pela semanada quando o gasto real ainda é menor (SPEC 9.2).
   const pelaSemanada = v.pelaSemanada > 0 && v.pelaSemanada >= v.projecao && v.projecao > v.realizado + 0.001;
@@ -167,7 +167,7 @@ function AbaCategorias({ mes, abrirExtrato }: { mes: string; abrirExtrato: (f: F
 
   return (
     <>
-      <div class="chips" role="group" aria-label="Pessoa">
+      <div class="chips chips-pessoa" role="group" aria-label="Pessoa">
         {opcoes.map(([v, t]) => (
           <button key={v || 'todos'} type="button" class={`chip${quem === v ? ' chip-ativo' : ''}`} aria-pressed={quem === v} onClick={() => setQuem(v)}>{t}</button>
         ))}
@@ -206,7 +206,7 @@ function AbaCategorias({ mes, abrirExtrato }: { mes: string; abrirExtrato: (f: F
               const dif = l.media3 !== null && l.media3 > 0 ? Math.round(((l.total - l.media3) / l.media3) * 100) : null;
               return (
                 <li key={l.categoria}>
-                  <button type="button" class="linha-bloco" onClick={() => abrirExtrato({ mes, categoria: l.categoria, quem, tipo: 'despesa' })}>
+                  <button type="button" class="linha-bloco" onClick={() => abrirExtrato({ mes, categoria: l.categoria, quem, tipo: 'despesa', soAnalise: true })}>
                     <span class="linha-bloco-topo"><span>{l.categoria}</span><span>{formatarBRL(l.total)}</span></span>
                     <span class="barra barra-fina" aria-hidden="true">
                       <span class="barra-preenchida" style={{ width: `${max ? (l.total / max) * 100 : 0}%`, display: 'block' }} />

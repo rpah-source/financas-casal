@@ -8,7 +8,7 @@ import { criarLancamento } from '../lancamento';
 import { gerarPrevistos } from '../recorrencias';
 import type { Categoria, Conta, Lancamento, Parametro, RegistroGenerico } from '../types';
 import { lancamentoDaCaixa, previaCaixa } from './caixa';
-import { conciliar } from './conciliacao';
+import { atualizarComImportado, conciliar } from './conciliacao';
 import { lerOFX } from './ofx';
 import type { LinhaImportada } from './tipos';
 
@@ -80,6 +80,22 @@ describe('casamentos e sugestões', () => {
     const r = conciliar([linha({ descricao: 'LOJA QUALQUER', valor: 42, data: '2026-11-18' })], base({ lancamentos: [manual] }));
     expect(r.sugeridos).toBe(1);
     expect(r.caixa[0]).toMatchObject({ lancamento_id: manual.id, status: 'novo' });
+  });
+
+  it('sugestão de entrada confirmada guarda a chave certa: reimportar não duplica', () => {
+    const manual = criarLancamento({ tipo: 'receita', valor: 300, descricao: 'venda da bicicleta', contaId: 'cta_azul', data: '2026-11-16', quem: 'casal' }, ctxL);
+    const extrato = [linha({ descricao: 'TED RECEBIDA 000', valor: 300, sentido: 'entrada', data: '2026-11-18' })];
+    const r1 = conciliar(extrato, base({ lancamentos: [manual] }));
+    expect(r1.caixa[0]).toMatchObject({ lancamento_id: manual.id, tipo_sugerido: 'receita' });
+    const item = r1.caixa[0];
+    const confirmado = atualizarComImportado(
+      manual,
+      { data: String(item.data), descricao: String(item.descricao_original), valor: Number(item.valor) },
+      { chave: String(item.chave_dedupe), conta: contas[0], quem: null, agora: '2026-11-20T12:00:00Z', ctx: { contas, hoje: HOJE, importacaoId: 'imp_1' } },
+    );
+    expect(confirmado).toMatchObject({ tipo: 'receita', status: 'realizado', conciliado: true, chave_dedupe: 'cta_azul|2026-11-18|30000|ted recebida|0' });
+    // Só o lançamento é passado: a chave dele sozinha tem de barrar a linha.
+    expect(conciliar(extrato, base({ lancamentos: [confirmado] }))).toMatchObject({ ignorados: 1, novos: 0, sugeridos: 0 });
   });
 
   it('novo: categorizado pelas Regras; final do cartão → pessoa', () => {

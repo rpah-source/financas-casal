@@ -20,7 +20,7 @@ import {
   cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaParaPagamento, obterFatura, recalcularFatura, sincronizarFaturas, type Fatura,
 } from '../domain/faturas';
 import type { Lancamento } from '../domain/types';
-import type { Registro } from '../domain/linhas';
+import { aplicarMudancas, type Registro } from '../domain/linhas';
 import { novoId } from '../domain/ids';
 import { lerIndice } from '../google/indice';
 import { assinaturaConta, contaNoPreambulo, type ArquivoLido } from '../domain/importacao/tipos';
@@ -80,6 +80,16 @@ export interface ResumoImportacao {
   total?: number;
 }
 
+export interface DadosImportacao {
+  lido: ArquivoLido | null; // null = PDF (só salva e liga)
+  contaId: string;
+  vencimento?: string | null;
+  original: { nome: string; ext: string; mimeType: string; conteudo: Blob };
+  lembrarContaExterna?: string;
+  /** Fatura antiga que já foi paga: compras entram como realizadas. */
+  jaPaga?: boolean;
+}
+
 const CHAVE_IDS = 'fc.ids';
 
 export class App {
@@ -89,6 +99,12 @@ export class App {
   private armazem: Armazem = criarArmazem();
   private repo: RepositorioComFila | null = null;
   private google = criarClienteGoogle(() => this.sessao.obterToken());
+  /** Versão da planilha (Drive `modifiedTime`) dos dados que estão na tela. */
+  private versaoCarregada: string | null = null;
+  private leitura: { repo: RepositorioComFila | null; fim: Promise<void> } | null = null;
+  /** Operações longas em andamento (ex.: importar): não recarregar no meio delas. */
+  private ocupado = 0;
+  private ultimaConferencia = 0;
 
   constructor() {
     const demoForcado = new URLSearchParams(location.search).get('demo') === '1';
@@ -108,6 +124,14 @@ export class App {
       ultimaImportacao: null,
     };
     window.addEventListener('online', () => void this.reenviar());
+    // Voltar ao app (trocar de aplicativo, desbloquear o iPhone): confere se a planilha
+    // mudou por fora (segundo cérebro, edição à mão) e recarrega se for o caso.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void this.conferirMudancas();
+    });
+    window.addEventListener('pageshow', (e) => {
+      if ((e as PageTransitionEvent).persisted) void this.conferirMudancas();
+    });
   }
 
   get podeUsarGoogle() {
@@ -130,9 +154,15 @@ export class App {
       const fonte = new MemoriaTabelas(planilhaDemo(this.estado.hoje));
       this.usarRepositorio(new RepositorioPlanilha(fonte));
     } else if (this.estado.ids?.planilha) {
-      this.usarRepositorio(new RepositorioPlanilha(new SheetsTabelas(this.estado.ids.planilha, this.google)));
+      const repo = new RepositorioPlanilha(new SheetsTabelas(this.estado.ids.planilha, this.google));
+      this.usarRepositorio(repo);
       const cache = await this.armazem.ler<Base>(`base:${this.estado.ids.planilha}`).catch(() => undefined);
-      if (cache) this.set({ base: cache, doCache: true });
+      // O cache aparece na hora (SPEC 10.1) e é sempre substituído pela leitura da planilha logo abaixo.
+      if (cache) {
+        // Editar antes de a leitura terminar também só grava o que mudou em relação ao que está na tela.
+        repo.marcar(registrosComId(cache));
+        this.set({ base: cache, doCache: true });
+      }
     } else {
       this.set({ carregando: false });
       return;
@@ -146,11 +176,63 @@ export class App {
     this.repo.aoMudarPendentes((n) => this.set({ pendentes: n }));
   }
 
-  async carregar() {
-    if (!this.repo) return;
-    this.set({ carregando: true, aviso: null });
+  /** Lê a planilha de novo. Se já há uma leitura desta planilha em andamento, espera por ela. */
+  carregar(): Promise<void> {
+    const repo = this.repo;
+    if (this.leitura && this.leitura.repo === repo) return this.leitura.fim;
+    const leitura = { repo, fim: this.carregarAgora().finally(() => { if (this.leitura === leitura) this.leitura = null; }) };
+    this.leitura = leitura;
+    return leitura.fim;
+  }
+
+  /** Roda uma operação longa sem que uma releitura da planilha entre no meio. */
+  private async semRecarregar<T>(f: () => Promise<T>): Promise<T> {
+    this.ocupado++;
     try {
-      const base = await this.repo.carregar(this.estado.hoje);
+      await this.leitura?.fim;
+      return await f();
+    } finally {
+      this.ocupado--;
+    }
+  }
+
+  /** "Puxar para atualizar": envia o que estiver na fila e lê tudo de novo. */
+  async recarregar() {
+    if (this.ocupado) return;
+    await this.carregar(); // envia a fila antes de ler
+  }
+
+  /**
+   * Ao voltar ao app: compara a versão da planilha com a dos dados na tela e
+   * recarrega se mudou (ou se o dia virou). Custa uma chamada pequena ao Drive.
+   */
+  async conferirMudancas(minimoMs = 15_000) {
+    const repo = this.repo;
+    if (!repo || this.leitura || this.ocupado || this.estado.modo !== 'google' || this.estado.precisaEntrarDeNovo) return;
+    if (Date.now() - this.ultimaConferencia < minimoMs) return;
+    this.ultimaConferencia = Date.now();
+    try {
+      await this.reenviar();
+      const viradaDoDia = hojeSP() !== this.estado.hoje;
+      if (viradaDoDia) this.set({ hoje: hojeSP() });
+      const atual = await repo.versao();
+      if (this.repo !== repo || this.ocupado) return;
+      if (viradaDoDia || atual === null || atual !== this.versaoCarregada) await this.carregar();
+    } catch (e) {
+      this.tratarErro(e);
+    }
+  }
+
+  private async carregarAgora() {
+    const repo = this.repo;
+    if (!repo) return;
+    this.set({ carregando: true, aviso: null, hoje: hojeSP() });
+    try {
+      // Versão lida ANTES dos dados: uma mudança durante a leitura faz a próxima conferência recarregar.
+      const versao = await repo.versao().catch(() => null);
+      const base = await repo.carregar(this.estado.hoje);
+      if (this.repo !== repo) return; // trocou de planilha ou saiu durante a leitura
+      this.versaoCarregada = versao;
       this.set({ base, carregando: false, doCache: false, precisaEntrarDeNovo: false });
       void this.prepararProjetosAreas();
       await this.gerarPrevistos();
@@ -161,7 +243,7 @@ export class App {
         await this.armazem.gravar(`base:${this.estado.ids.planilha}`, base).catch(() => {});
       }
     } catch (e) {
-      this.tratarErro(e);
+      if (this.repo === repo) this.tratarErro(e);
     }
   }
 
@@ -257,6 +339,7 @@ export class App {
 
   /** "Isso aconteceu?" (SPEC 6.2): sim, não ou adiar. */
   async resolverVencido(l: Lancamento, resposta: 'sim' | 'nao' | 'adiar') {
+    l = this.atual(l);
     const base = this.estado.base!;
     if (resposta === 'sim') {
       const tipoConta = base.contas.find((c) => c.id === l.conta_id)?.tipo;
@@ -266,6 +349,11 @@ export class App {
     } else {
       await this.editar({ ...l, data_competencia: this.estado.hoje, data_caixa: this.estado.hoje });
     }
+  }
+
+  /** O lançamento como está agora (o da tela pode ser de antes de uma releitura). */
+  private atual(l: Lancamento): Lancamento {
+    return this.estado.base?.lancamentos.find((x) => x.id === l.id) ?? l;
   }
 
   private mudarLancamentos(f: (l: Lancamento[]) => Lancamento[]) {
@@ -349,9 +437,14 @@ export class App {
     return l;
   }
 
-  async editar(l: Lancamento) {
+  /**
+   * Salva uma edição. `visto` é o lançamento como estava na tela quando a edição
+   * começou: se a planilha foi recarregada depois, só entra o que o usuário mudou.
+   */
+  async editar(l: Lancamento, visto?: Lancamento) {
     const base = this.estado.base!;
     const antes = base.lancamentos.find((x) => x.id === l.id);
+    if (visto && antes) l = aplicarMudancas(antes, visto, l);
     let novo: Lancamento = { ...l, atualizado_em: new Date().toISOString() };
     const conta = base.contas.find((c) => c.id === novo.conta_id);
     // Compra no cartão que mudou de data ou de conta: vai para a fatura certa (SPEC 6.3).
@@ -394,7 +487,7 @@ export class App {
     if (emprestimo) {
       const temCat = this.estado.base!.categorias.some((c) => c.categoria === CATEGORIA_EMPRESTIMO);
       await this.editar({
-        ...emprestimo,
+        ...this.atual(emprestimo),
         divida_id: String(d.id),
         excluir_da_analise: true,
         categoria: temCat ? CATEGORIA_EMPRESTIMO : emprestimo.categoria,
@@ -406,7 +499,7 @@ export class App {
 
   /** Liga um empréstimo recebido a uma dívida que já existe. */
   ligarADivida(emprestimo: Lancamento, dividaId: string) {
-    return this.editar({ ...emprestimo, divida_id: dividaId, excluir_da_analise: true });
+    return this.editar({ ...this.atual(emprestimo), divida_id: dividaId, excluir_da_analise: true });
   }
 
   /**
@@ -415,8 +508,11 @@ export class App {
    * com o bloco [financas] para o segundo cérebro; senão → pasta de faturas e
    * comprovantes. O link entra em `docs`. O app não lê o conteúdo.
    */
-  async anexar(l: Lancamento, arquivo: File): Promise<Lancamento> {
-    const base = this.estado.base!;
+  anexar(l: Lancamento, arquivo: File): Promise<Lancamento> {
+    return this.semRecarregar(() => this.anexarAgora(l, arquivo));
+  }
+
+  private async anexarAgora(l: Lancamento, arquivo: File): Promise<Lancamento> {
     const ids = this.estado.ids ?? {};
     const ext = (arquivo.name.split('.').pop() ?? 'bin').toLowerCase();
     const nome = nomeComprovante({ data: l.data_competencia, descricao: l.descricao || l.categoria || 'Lançamento', valor: l.valor, ext });
@@ -429,7 +525,7 @@ export class App {
       ? descricaoParaSegundoCerebro({ destino: proj!.nome, pastaId: proj!.pastaId, lancamentoId: l.id, tipo: 'comprovante' })
       : undefined;
     const enviado = await this.storage().enviarArquivo({ nome, mimeType: arquivo.type || 'application/octet-stream', conteudo: arquivo, paiId: pasta, descricao });
-    const atual = base.lancamentos.find((x) => x.id === l.id) ?? l;
+    const atual = this.atual(l); // pode ter mudado durante o envio
     const novo = { ...atual, docs: [atual.docs, enviado.url].filter(Boolean).join(' ') };
     await this.editar(novo);
     return novo;
@@ -551,15 +647,15 @@ export class App {
    * Parcela de compra parcelada: exclui a compra inteira (todas as parcelas).
    */
   async excluir(l: Lancamento) {
-    if (l.recorrencia_id && l.status === 'previsto') return this.editar({ ...l, status: 'cancelado' });
+    if (l.recorrencia_id && l.status === 'previsto') return this.editar({ ...this.atual(l), status: 'cancelado' });
     if (l.parcelamento_id) return this.marcarParcelamento(l.parcelamento_id, true);
-    return this.editar({ ...l, excluido: true });
+    return this.editar({ ...this.atual(l), excluido: true });
   }
 
   /** Desfaz a exclusão (ou o cancelamento) devolvendo a versão anterior. */
   async desfazerExclusao(l: Lancamento) {
     if (l.parcelamento_id) return this.marcarParcelamento(l.parcelamento_id, false);
-    return this.editar({ ...l, excluido: false });
+    return this.editar({ ...this.atual(l), excluido: false, status: l.status });
   }
 
   private async marcarParcelamento(parcelamentoId: string, excluido: boolean) {
@@ -666,15 +762,11 @@ export class App {
    * Importa um extrato ou fatura (SPEC 8.2): salva o original, registra em
    * Importacoes, concilia (8.4) e grava casamentos e a fila de revisão.
    */
-  async importar(p: {
-    lido: ArquivoLido | null; // null = PDF (só salva e liga)
-    contaId: string;
-    vencimento?: string | null;
-    original: { nome: string; ext: string; mimeType: string; conteudo: Blob };
-    lembrarContaExterna?: string;
-    /** Fatura antiga que já foi paga: compras entram como realizadas. */
-    jaPaga?: boolean;
-  }): Promise<ResumoImportacao> {
+  importar(p: DadosImportacao): Promise<ResumoImportacao> {
+    return this.semRecarregar(() => this.importarAgora(p));
+  }
+
+  private async importarAgora(p: DadosImportacao): Promise<ResumoImportacao> {
     const base = this.estado.base;
     if (!base || !this.repo) throw new Error('Os dados ainda não carregaram');
     const conta = base.contas.find((c) => c.id === p.contaId);
@@ -764,10 +856,13 @@ export class App {
     return resumo;
   }
 
+  /** Cada item só precisa do `id` e do que muda. */
   private async atualizarCaixa(itens: RegistroGenerico[]) {
     if (!itens.length) return;
     const agora = new Date().toISOString();
-    const novos: RegistroGenerico[] = itens.map((i) => ({ ...i, atualizado_em: agora }));
+    const novos: RegistroGenerico[] = itens.map((i) => ({
+      ...this.estado.base!.caixaEntrada.find((c) => c.id === i.id), ...i, atualizado_em: agora,
+    }));
     const porId = new Map(novos.map((i) => [i.id, i]));
     this.set({ base: { ...this.estado.base!, caixaEntrada: this.estado.base!.caixaEntrada.map((c) => porId.get(c.id) ?? c) } });
     await this.escrever(() => this.repo!.atualizarVarios('CaixaEntrada', novos as Registro[]));
@@ -793,7 +888,7 @@ export class App {
     const imp = importacaoDoItem(item, base.importacoes);
     const faturaId = l.tipo !== 'transferencia' ? ((imp?.fatura_id as string) || null) : null;
     const salvo = await this.lancar(l, { faturaId, regraId: previaCaixa(item, this.contextoCaixa()).regraId });
-    await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: salvo.id }]);
+    await this.atualizarCaixa([{ id: item.id, status: 'aceito', lancamento_id: salvo.id }]);
     if (salvo.parcela_num) await this.completarParcelas();
     return salvo;
   }
@@ -837,7 +932,7 @@ export class App {
         if (f) l = { ...l, fatura_id: f.id, data_caixa: f.data_vencimento, status: l.status === 'previsto' ? 'previsto' : f.status === 'paga' ? 'realizado' : 'agendado' };
       }
       lote.push(l);
-      aceitos.push({ ...item, status: 'aceito', lancamento_id: l.id });
+      aceitos.push({ id: item.id, status: 'aceito', lancamento_id: l.id });
     }
     this.set({ base: { ...this.estado.base!, faturas, lancamentos: [...this.estado.base!.lancamentos, ...lote] } });
     await this.escrever(async () => {
@@ -914,7 +1009,7 @@ export class App {
       },
     );
     await this.editar(aplicarAjustes(novo, ajustes));
-    await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: c.id }]);
+    await this.atualizarCaixa([{ id: item.id, status: 'aceito', lancamento_id: c.id }]);
   }
 
   /** Confirma várias sugestões de uma vez (seleção na Revisar). Devolve quantas foram. */
@@ -959,23 +1054,24 @@ export class App {
 
   /** "É esse": liga o item (e o comprovante dele) a um lançamento existente. */
   async vincularCaixa(item: RegistroGenerico, l: Lancamento) {
+    l = this.atual(l);
     const doc = String(item.doc ?? '').trim();
     if (doc && !(l.docs ?? '').includes(doc)) await this.editar({ ...l, docs: [l.docs, doc].filter(Boolean).join(' ') });
-    await this.atualizarCaixa([{ ...item, status: 'aceito', lancamento_id: l.id }]);
+    await this.atualizarCaixa([{ id: item.id, status: 'aceito', lancamento_id: l.id }]);
   }
 
   /** "Não, é outro": o item passa para a lista de novos. */
   rejeitarSugestao(item: RegistroGenerico) {
-    return this.atualizarCaixa([{ ...item, lancamento_id: '' }]);
+    return this.atualizarCaixa([{ id: item.id, lancamento_id: '' }]);
   }
 
   descartarCaixa(item: RegistroGenerico) {
-    return this.atualizarCaixa([{ ...item, status: 'descartado' }]);
+    return this.atualizarCaixa([{ id: item.id, status: 'descartado' }]);
   }
 
   /** Muda a categoria de um item antes de aceitar. */
   categorizarCaixa(item: RegistroGenerico, categoria: string, subcategoria: string | null) {
-    return this.atualizarCaixa([{ ...item, categoria, subcategoria: subcategoria ?? '' }]);
+    return this.atualizarCaixa([{ id: item.id, categoria, subcategoria: subcategoria ?? '' }]);
   }
 
   /** "Criar regra para 'PADRAO'?" (SPEC 8.4, item 4). */
@@ -992,7 +1088,7 @@ export class App {
     const pendentes = this.estado.base!.caixaEntrada.filter(
       (c) => c.status === 'novo' && !c.lancamento_id && regraCasa(r.padrao, String(c.texto ?? '')) && !String(c.tipo_sugerido).startsWith('transferencia'),
     );
-    await this.atualizarCaixa(pendentes.map((c) => ({ ...c, categoria: r.categoria, subcategoria: r.subcategoria ?? '' })));
+    await this.atualizarCaixa(pendentes.map((c) => ({ id: c.id, categoria: r.categoria, subcategoria: r.subcategoria ?? '' })));
   }
 
   async reenviar() {
@@ -1022,10 +1118,7 @@ export class App {
       this.set({ modo: 'google', precisaEntrarDeNovo: false, aviso: null, base: virouGoogle ? null : this.estado.base });
       if (virouGoogle) this.repo = null;
       if (!this.repo) await this.iniciar();
-      else {
-        await this.reenviar();
-        await this.carregar();
-      }
+      else await this.carregar(); // envia a fila antes de ler
     } catch (e) {
       this.set({ aviso: e instanceof Error ? `Não foi possível entrar: ${e.message}` : 'Não foi possível entrar.' });
     }
@@ -1127,6 +1220,13 @@ export class App {
     }
     this.set({ ids });
   }
+}
+
+/** Registros da base que têm id, como estão na planilha (contas ficam de fora: o app não as edita). */
+function registrosComId(b: Base): Registro[] {
+  return [
+    b.lancamentos, b.recorrencias, b.faturas, b.parcelamentos, b.dividas, b.regras, b.projetosAreas, b.caixaEntrada, b.importacoes,
+  ].flat() as unknown as Registro[];
 }
 
 function lerIds(): Partial<IdsBase> | null {

@@ -18,6 +18,7 @@ export function DetalheLancamento({ l, fechar }: { l: Lancamento; fechar: () => 
   const base = estado.base!;
   const toast = useToast();
   const pessoas = lerPessoas(base.parametros, estado.hoje);
+  const [visto] = useState(l); // como estava ao abrir (a planilha pode recarregar no meio)
   const [e, setE] = useState<Lancamento>(l);
   const [valorTexto, setValorTexto] = useState(String(l.valor).replace('.', ','));
   const [escolhendoCat, setEscolhendoCat] = useState(false);
@@ -47,10 +48,10 @@ export function DetalheLancamento({ l, fechar }: { l: Lancamento; fechar: () => 
         excluir_da_analise: atual.excluir_da_analise || e.excluir_da_analise,
         valor,
         data_caixa: e.data_caixa === l.data_competencia ? e.data_competencia : e.data_caixa,
-        projeto_id: proj?.tipo === 'projeto' ? proj.id : null,
+        projeto_id: e.projeto_area === visto.projeto_area ? e.projeto_id : proj?.tipo === 'projeto' ? proj.id : null,
         // Salvou aqui = agora a decisão é sua: sai a marca "pelo Claude" (D100).
         tags: semTag(e.tags, TAG_CLAUDE),
-      });
+      }, visto);
       toast({ texto: 'Alterações salvas' });
       fechar();
     } catch (err) {

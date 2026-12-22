@@ -6,6 +6,14 @@
 - Conferido: confirmar a sugestão de uma **entrada** e importar o mesmo extrato de novo não duplica o lançamento.
 - Teste no celular: Fotografia › toque em "Entradas". O total do Extrato deve ser igual ao da linha.
 
+## Correções na planilha não se perdem e o app se atualiza sozinho — 22/12/2026
+- **O que você corrige direto na planilha fica.** Quando o app edita um lançamento, ele grava só o que você mudou na tela, e não a linha inteira. Vale também para o que ficou aguardando envio sem internet e para um lançamento que já estava aberto na tela.
+- **Ao voltar para o app** (trocar de aplicativo, desbloquear o iPhone), ele confere se a planilha mudou e recarrega sozinho.
+- **Puxar para atualizar:** no topo de qualquer tela (menos Lançar), puxe para baixo e solte.
+- Também corrigido: duas tentativas de envio ao mesmo tempo podiam perder um item que estava aguardando internet.
+- Se você e o app mudarem **o mesmo campo** do mesmo lançamento, vale a última mudança.
+- Teste no celular: 1) no Extrato, veja a categoria de um lançamento; 2) mude essa categoria na planilha; 3) volte ao app e espere alguns segundos: a categoria nova deve aparecer; 4) no app, mude só a observação desse lançamento e salve; 5) confira na planilha que a categoria continua a que você colocou.
+
 ## O assistente lança sozinho + compra no cartão começa prevista — 08/12/2026
 - **Fim das centenas de pendências.** O que o assistente (segundo cérebro) manda para a Caixa de entrada agora entra **sozinho** quando você abre o app. Nada de tocar em "Aceitar".
 - **Dá para saber quem decidiu:** o que entrou assim mostra **"pelo Claude"** no Extrato e um aviso no detalhe. Se você abrir e tocar em **Salvar alterações**, a marca sai e a decisão passa a ser sua. Para ver só os dele: Extrato › busca › "claude".

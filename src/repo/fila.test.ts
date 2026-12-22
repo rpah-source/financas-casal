@@ -72,4 +72,15 @@ describe('fila offline', () => {
     expect(f.gravados.map((r) => r.id)).toEqual(['1', '2']);
     expect(fila.pendentes).toBe(0);
   });
+
+  it('dois reenvios ao mesmo tempo não repetem nem perdem itens', async () => {
+    const f = repoFalso();
+    const fila = new RepositorioComFila(f.repo, new ArmazemMemoria());
+    f.falhar(new ErroSemConexao());
+    for (const id of ['1', '2', '3']) await fila.inserir('Lancamentos', [{ id }]);
+    f.falhar(null);
+    await Promise.all([fila.reenviar(), fila.reenviar()]);
+    expect(f.gravados.map((r) => r.id)).toEqual(['1', '2', '3']);
+    expect(fila.pendentes).toBe(0);
+  });
 });

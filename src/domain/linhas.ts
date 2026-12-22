@@ -171,6 +171,13 @@ export function aplicarMudancas<T extends object>(atual: T, visto: T, novo: T): 
   return r;
 }
 
+/** Só os campos que o usuário mudou na tela em relação ao que ela mostrava ao abrir (D103). */
+export function soMudancas<T extends object>(visto: object, campos: T): Partial<T> {
+  const v = visto as Record<string, unknown>;
+  const comparavel = (x: unknown) => (Array.isArray(x) ? x.join(',') : x);
+  return Object.fromEntries(Object.entries(campos).filter(([k, x]) => !mesmoCampo(comparavel(v[k]), comparavel(x)))) as Partial<T>;
+}
+
 /**
  * Monta a linha para gravar, na ordem do cabeçalho da planilha. Colunas que
  * o app não conhece mantêm o valor original (o usuário pode ter criado).

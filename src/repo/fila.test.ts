@@ -22,6 +22,10 @@ function repoFalso() {
       if (falha) throw falha;
       gravados.push(...regs);
     },
+    atualizarPorChave: async (_aba, _chave, mudancas) => {
+      if (falha) throw falha;
+      gravados.push(mudancas);
+    },
   };
   return { repo, gravados, falhar: (e: Error | null) => (falha = e) };
 }

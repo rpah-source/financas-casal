@@ -43,6 +43,8 @@ export interface Aba {
   nome: NomeAba;
   /** Prefixo do id (`lan`, `cta`…). Sem prefixo = aba sem coluna `id`. */
   prefixo?: string;
+  /** Sem `id`: colunas que, juntas, identificam a linha. */
+  chave?: string[];
   colunas: Coluna[];
 }
 
@@ -126,6 +128,7 @@ export const ABAS: Aba[] = [
   },
   {
     nome: 'Categorias',
+    chave: ['categoria', 'subcategoria'],
     colunas: [
       t('categoria', { obrigatorio: true }), t('subcategoria'), e('natureza_padrao', ENUMS.natureza),
       t('area_padrao'), n('orcamento_mensal'), b('ativa', true), n('ordem'),
@@ -147,6 +150,7 @@ export const ABAS: Aba[] = [
   },
   {
     nome: 'ProjetosAreas',
+    chave: ['nome', 'tipo'],
     colunas: [t('nome', { obrigatorio: true }), e('tipo', ENUMS.tipoProjetoArea, { padrao: 'area' }), t('id_indice'), b('ativo', true)],
   },
   {

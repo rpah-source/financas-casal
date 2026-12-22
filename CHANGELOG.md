@@ -1,5 +1,16 @@
 # Changelog
 
+## M7 · Ajustes: mudar tudo pelo app — 22/12/2026
+**O que dá para fazer em Ajustes, sem abrir a planilha**
+- **Entradas:** salário, vale e outras entradas que se repetem.
+- **Contas e cartões:** nome, apelidos, final do cartão, conta que paga a fatura, fechamento e vencimento; criar conta ou cartão; esconder os que não usa mais. No vale, atalho para o crédito do mês.
+- **Semana:** semanada (o seu valor ou a sugerida pelo app), margem e dias em que cada semana começa.
+- **Organização:** contas que se repetem (criar, mudar, pausar), categorias (criar, renomear, esconder), regras de nomes (com quantas vezes cada uma foi usada), projetos/áreas e nomes das pessoas.
+- **"Vale a partir de quando?"** aparece quando você muda valor, dia, conta ou datas do cartão. O que é de antes dessa data não muda. Antes de salvar, o app mostra as próximas datas e valores.
+- Limite conhecido: se os dias novos do cartão fizerem o vencimento pular para outro mês, o app avisa e não muda nada.
+- Também corrigido: confirmar uma sugestão da fatura que aponta para um lançamento já apagado não faz mais o gasto sumir; ele volta para "Novos".
+- Teste no celular: 1) Ajustes › Semanada: confira o valor e toque em ✕; 2) Ajustes › Entradas › toque no salário, mude o valor, escolha o dia 1º do mês que vem e veja a linha "Próximas"; feche no ✕ se for só teste; 3) Ajustes › Contas e cartões › toque num cartão e confira fechamento e vencimento.
+
 ## Conta prevista que veio com outro valor — 22/12/2026
 - Quando chega uma conta que o app já esperava, mas com **valor bem diferente** (ex.: luz prevista de R$ 200 que veio R$ 150), ele não cria mais um lançamento repetido. Em **Revisar** aparece: "Parece ser: Luz, prevista para 01/12. …", com a comparação dos dois valores e **É esse** e **Não, é outro**.
 - **É esse** atualiza a conta prevista com o valor e a data reais. **Não, é outro** lança separado.

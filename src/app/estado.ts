@@ -20,7 +20,7 @@ import {
   cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaParaPagamento, obterFatura, recalcularFatura, sincronizarFaturas, type Fatura,
 } from '../domain/faturas';
 import type { Lancamento } from '../domain/types';
-import { aplicarMudancas, type Registro } from '../domain/linhas';
+import { aplicarMudancas, soMudancas, type Registro } from '../domain/linhas';
 import { novoId } from '../domain/ids';
 import { lerIndice } from '../google/indice';
 import { assinaturaConta, contaNoPreambulo, type ArquivoLido } from '../domain/importacao/tipos';
@@ -33,8 +33,14 @@ import { regraCasa } from '../domain/regras';
 import { completarParcelasDaFatura } from '../domain/parcelasFatura';
 import { baixarParcelasPagas, criarDivida, type NovaDivida } from '../domain/dividas';
 import { CATEGORIA_EMPRESTIMO } from '../domain/categoriasPadrao';
-import { descricaoParaSegundoCerebro, nomeArquivoImportado, nomeComprovante } from '../domain/arquivos';
-import type { Conta, RegistroGenerico } from '../domain/types';
+import { descricaoParaSegundoCerebro, nomeArquivoImportado, nomeComprovante, pastaDoComprovante } from '../domain/arquivos';
+import type { Categoria, Conta, Pessoa, RegistroGenerico } from '../domain/types';
+import { novaRecorrencia, planejarEdicaoRecorrencia, planejarPausa, validarRecorrencia, type CamposRecorrencia, type PlanoRecorrencia } from '../domain/editarRecorrencia';
+import { planejarCiclo } from '../domain/editarCartao';
+import { mesmaCategoria, planejarRenomear, validarCategoria } from '../domain/editarCategorias';
+import { apelidosAoRenomear, validarConta } from '../domain/editarConta';
+import { linhasNovas, type MudancaParametro } from '../domain/vigencia';
+import { normalizar } from '../domain/valores';
 import { MemoriaTabelas } from '../repo/memoria';
 import { RepositorioPlanilha } from '../repo/repositorio';
 import { SheetsTabelas } from '../repo/sheets';
@@ -350,6 +356,193 @@ export class App {
     }
   }
 
+  // ---------- Ajustes (SPEC 10.6) ----------
+
+  /** Semana, margem e nomes: uma linha nova em Parametros, valendo a partir de `desde`. */
+  mudarParametros(mudancas: MudancaParametro[], desde: string) {
+    return this.semRecarregar(async () => {
+      const novas = linhasNovas(this.estado.base!.parametros, mudancas, desde);
+      if (!novas.length) return;
+      this.mudarBase((b) => ({ parametros: [...b.parametros, ...novas] }));
+      await this.escrever(() => this.repo!.inserir('Parametros', novas as unknown as Registro[]));
+    });
+  }
+
+  /** Fechamento e vencimento de um cartão, com as faturas abertas que mudam junto. */
+  mudarCicloCartao(cartaoId: string, fechamento: number, vencimento: number, desde: string) {
+    return this.semRecarregar(async () => {
+      const b = this.estado.base!;
+      const p = planejarCiclo({
+        cartaoId, fechamento, vencimento, desde, hoje: this.estado.hoje, contas: b.contas, parametros: b.parametros,
+        faturas: b.faturas, lancamentos: b.lancamentos, agora: new Date().toISOString(),
+      });
+      if (!p.parametros.length) return;
+      this.mudarBase((x) => ({
+        parametros: [...x.parametros, ...p.parametros],
+        faturas: [...trocar(x.faturas, p.faturasAlteradas), ...p.faturasNovas],
+        lancamentos: trocar(x.lancamentos, p.lancamentos),
+      }));
+      await this.escrever(async () => {
+        await this.repo!.inserir('Parametros', p.parametros as unknown as Registro[]);
+        if (p.faturasNovas.length) await this.repo!.inserir('Faturas', p.faturasNovas as unknown as Registro[]);
+        await this.repo!.atualizarVarios('Faturas', p.faturasAlteradas as unknown as Registro[]);
+        await this.repo!.atualizarVarios('Lancamentos', p.lancamentos as unknown as Registro[]);
+      });
+    });
+  }
+
+  /** Cria (sem `conta`) ou edita uma conta. Devolve o id. */
+  salvarConta(conta: Conta | null, campos: Partial<Conta> & Pick<Conta, 'nome' | 'tipo'>): Promise<string> {
+    return this.semRecarregar(async () => {
+      const b = this.estado.base!;
+      const erro = validarConta(campos, b.contas, conta?.id);
+      if (erro) throw new Error(erro);
+      const agora = new Date().toISOString();
+      const nome = campos.nome.trim();
+      const paraPlanilha = (c: Partial<Conta>) => ({ ...c, ...(c.apelidos ? { apelidos: c.apelidos.join(', ') } : {}) }) as unknown as Registro;
+      if (!conta) {
+        const nova: Conta = {
+          apelidos: [], saldo_inicial: 0, data_saldo_inicial: this.estado.hoje, cor: null, ativa: true,
+          ordem: Math.max(0, ...b.contas.map((c) => Number(c.ordem ?? 0))) + 1,
+          ...campos, nome, id: novoId('cta'), excluido: false, criado_em: agora, atualizado_em: agora,
+        };
+        this.mudarBase((x) => ({ contas: [...x.contas, nova] }));
+        await this.escrever(() => this.repo!.inserir('Contas', [paraPlanilha(nova)]));
+        return nova.id;
+      }
+      const mudancas = {
+        ...soMudancas(conta, { ...campos, nome, apelidos: apelidosAoRenomear(campos.apelidos ?? conta.apelidos, conta.nome, nome) }),
+        atualizado_em: agora,
+      };
+      this.mudarBase((x) => ({ contas: x.contas.map((c) => (c.id === conta.id ? { ...c, ...mudancas } : c)) }));
+      await this.escrever(() => this.repo!.atualizar('Contas', paraPlanilha({ id: conta.id, ...mudancas })));
+      return conta.id;
+    });
+  }
+
+  /** Cria (sem `rec`) ou edita uma recorrência, valendo a partir de `desde` (SPEC 5.3). */
+  salvarRecorrencia(rec: RegistroGenerico | null, campos: CamposRecorrencia, desde: string) {
+    return this.semRecarregar(async () => {
+      const erro = validarRecorrencia(campos);
+      if (erro) throw new Error(erro);
+      const agora = new Date().toISOString();
+      const b = this.estado.base!;
+      const atual = rec && (b.recorrencias.find((r) => r.id === rec.id) ?? rec);
+      // A planilha pode ter recarregado com a folha aberta: o que o usuário não mudou fica como está nela.
+      if (rec && atual) campos = { ...campos, ...Object.fromEntries(Object.keys(campos).map((k) => [k, atual[k] ?? null])), ...soMudancas(rec, campos) };
+      await this.aplicarRecorrencia(
+        atual
+          ? planejarEdicaoRecorrencia({ rec: atual, campos, desde, hoje: this.estado.hoje, lancamentos: b.lancamentos, agora })
+          : { alteradas: [], novas: [novaRecorrencia(campos, desde, agora)], previstos: [], sucessora: null },
+        rec?.id,
+      );
+    });
+  }
+
+  pausarRecorrencia(rec: RegistroGenerico, ativa: boolean) {
+    return this.semRecarregar(() =>
+      this.aplicarRecorrencia(planejarPausa(rec, ativa, this.estado.base!.lancamentos, this.estado.hoje, new Date().toISOString()), rec.id));
+  }
+
+  private async aplicarRecorrencia(p: PlanoRecorrencia, idAntigo: unknown) {
+    if (!p.alteradas.length && !p.novas.length) return;
+    const agora = new Date().toISOString();
+    const regras = p.sucessora
+      ? this.estado.base!.regras.filter((r) => r.recorrencia_id && r.recorrencia_id === idAntigo).map((r) => ({ id: r.id, recorrencia_id: p.sucessora, atualizado_em: agora }))
+      : [];
+    this.mudarBase((b) => ({
+      recorrencias: [...trocar(b.recorrencias, p.alteradas), ...p.novas],
+      lancamentos: trocar(b.lancamentos, p.previstos),
+      regras: trocar(b.regras, regras),
+    }));
+    await this.escrever(async () => {
+      // Primeiro os previstos antigos: se algo falhar no meio, o app recria o que faltar ao abrir.
+      await this.repo!.atualizarVarios('Lancamentos', p.previstos as unknown as Registro[]);
+      await this.repo!.atualizarVarios('Recorrencias', p.alteradas);
+      if (p.novas.length) await this.repo!.inserir('Recorrencias', p.novas);
+      await this.repo!.atualizarVarios('Regras', regras);
+    });
+    await this.gerarPrevistos();
+    await this.sincronizarCartoes();
+  }
+
+  /** Cria (sem `atual`) ou edita uma categoria; trocar o nome leva junto o que usa o nome antigo. */
+  salvarCategoria(atual: Categoria | null, nova: Categoria) {
+    return this.semRecarregar(async () => {
+      const b = this.estado.base!;
+      nova = { ...nova, categoria: nova.categoria.trim(), subcategoria: nova.subcategoria?.trim() || null };
+      const erro = validarCategoria(nova, b.categorias, atual);
+      if (erro) throw new Error(erro);
+      if (!atual) {
+        const c = { ...nova, ordem: nova.ordem ?? Math.max(0, ...b.categorias.map((x) => Number(x.ordem ?? 0))) + 1 };
+        this.mudarBase((x) => ({ categorias: [...x.categorias, c] }));
+        await this.escrever(() => this.repo!.inserir('Categorias', [c as unknown as Registro]));
+        return;
+      }
+      const chave = { categoria: atual.categoria, subcategoria: atual.subcategoria };
+      const mudancas: Partial<Categoria> = { natureza_padrao: nova.natureza_padrao, ativa: nova.ativa };
+      if (atual.subcategoria) mudancas.subcategoria = nova.subcategoria;
+      const renomeouPrincipal = !atual.subcategoria && atual.categoria !== nova.categoria;
+      const renomeou = renomeouPrincipal || (atual.subcategoria ?? '') !== (nova.subcategoria ?? '');
+      const p = renomeou ? planejarRenomear(b, chave, nova, new Date().toISOString()) : null;
+      this.mudarBase((x) => ({
+        categorias: x.categorias.map((c) => ({
+          ...c,
+          ...(mesmaCategoria(c, atual) ? mudancas : {}),
+          ...(renomeouPrincipal && normalizar(c.categoria) === normalizar(atual.categoria) ? { categoria: nova.categoria } : {}),
+        })),
+        ...(p && {
+          lancamentos: trocar(x.lancamentos, p.lancamentos), recorrencias: trocar(x.recorrencias, p.recorrencias), regras: trocar(x.regras, p.regras),
+          parcelamentos: trocar(x.parcelamentos, p.parcelamentos), caixaEntrada: trocar(x.caixaEntrada, p.caixaEntrada),
+        }),
+      }));
+      await this.escrever(async () => {
+        await this.repo!.atualizarPorChave('Categorias', chave as Registro, mudancas as Registro);
+        // A principal e todas as subcategorias dela.
+        if (renomeouPrincipal) await this.repo!.atualizarPorChave('Categorias', { categoria: atual.categoria }, { categoria: nova.categoria });
+        if (!p) return;
+        await this.repo!.atualizarVarios('Lancamentos', p.lancamentos as unknown as Registro[]);
+        await this.repo!.atualizarVarios('Recorrencias', p.recorrencias);
+        await this.repo!.atualizarVarios('Regras', p.regras);
+        await this.repo!.atualizarVarios('Parcelamentos', p.parcelamentos);
+        await this.repo!.atualizarVarios('CaixaEntrada', p.caixaEntrada);
+      });
+    });
+  }
+
+  /** Edita ou apaga (`excluido`) uma regra de nomes. `regra` = como estava na tela. */
+  editarRegra(regra: RegistroGenerico, campos: RegistroGenerico) {
+    return this.semRecarregar(async () => {
+      const m = { ...soMudancas(regra, campos), id: String(regra.id), atualizado_em: new Date().toISOString() };
+      this.mudarBase((b) => ({ regras: trocar(b.regras, [m]) }));
+      await this.escrever(() => this.repo!.atualizar('Regras', m));
+    });
+  }
+
+  /** Projetos e áreas da própria planilha (quando não há índice do segundo cérebro). */
+  salvarProjetoArea(atual: RegistroGenerico | null, novo: { nome: string; tipo: 'projeto' | 'area'; ativo: boolean }) {
+    return this.semRecarregar(async () => {
+      const nome = novo.nome.trim();
+      if (!nome) throw new Error('Dê um nome.');
+      const mesmo = (r: RegistroGenerico, n: unknown, t: unknown) => normalizar(String(r.nome)) === normalizar(String(n)) && r.tipo === t;
+      if (atual) {
+        this.mudarBase((b) => ({ projetosAreas: b.projetosAreas.map((r) => (mesmo(r, atual.nome, atual.tipo) ? { ...r, ativo: novo.ativo } : r)) }));
+        await this.escrever(() => this.repo!.atualizarPorChave('ProjetosAreas', { nome: atual.nome, tipo: atual.tipo }, { ativo: novo.ativo }));
+      } else {
+        if (this.estado.base!.projetosAreas.some((r) => mesmo(r, nome, novo.tipo))) throw new Error('Já existe um com esse nome.');
+        const r = { nome, tipo: novo.tipo, id_indice: '', ativo: true };
+        this.mudarBase((b) => ({ projetosAreas: [...b.projetosAreas, r] }));
+        await this.escrever(() => this.repo!.inserir('ProjetosAreas', [r]));
+      }
+      await this.prepararProjetosAreas();
+    });
+  }
+
+  private mudarBase(f: (b: Base) => Partial<Base>) {
+    const b = this.estado.base;
+    if (b) this.set({ base: { ...b, ...f(b) } });
+  }
+
   /** O lançamento como está agora (o da tela pode ser de antes de uma releitura). */
   private atual(l: Lancamento): Lancamento {
     return this.estado.base?.lancamentos.find((x) => x.id === l.id) ?? l;
@@ -516,9 +709,9 @@ export class App {
     const ext = (arquivo.name.split('.').pop() ?? 'bin').toLowerCase();
     const nome = nomeComprovante({ data: l.data_competencia, descricao: l.descricao || l.categoria || 'Lançamento', valor: l.valor, ext });
     const proj = l.projeto_area ? this.estado.projetosAreas.find((x) => x.nome === l.projeto_area) : undefined;
-    const outraArea = Boolean(proj && proj.pastaId !== ids.pasta_financas && proj.pastaId !== ids.pasta_faturas);
-    const demo = this.estado.modo === 'demo';
-    const pasta = outraArea && ids.pasta_entrada ? ids.pasta_entrada : ids.pasta_faturas ?? (demo ? 'pasta_demo_faturas' : null);
+    const destino = pastaDoComprovante(proj, ids);
+    const { outraArea } = destino;
+    const pasta = destino.pasta ?? (this.estado.modo === 'demo' ? 'pasta_demo_faturas' : null);
     if (!pasta) throw new Error('Escolha a pasta de faturas e comprovantes em Ajustes.');
     const descricao = outraArea
       ? descricaoParaSegundoCerebro({ destino: proj!.nome, pastaId: proj!.pastaId, lancamentoId: l.id, tipo: 'comprovante' })
@@ -1025,7 +1218,7 @@ export class App {
   /** "É esse" (SPEC 8.4, item 2): atualiza o candidato com os dados do banco. */
   async confirmarSugestao(item: RegistroGenerico, ajustes: AjusteConfirmacao = {}) {
     const base = this.estado.base!;
-    const c = base.lancamentos.find((l) => l.id === item.lancamento_id);
+    const c = base.lancamentos.find((l) => l.id === item.lancamento_id && !l.excluido);
     const conta = base.contas.find((x) => x.id === item.conta_id);
     if (!c || !conta) return this.rejeitarSugestao(item);
     const imp = base.importacoes.find((i) => i.id === item.importacao_id);
@@ -1107,11 +1300,11 @@ export class App {
   }
 
   /** "Criar regra para 'PADRAO'?" (SPEC 8.4, item 4). */
-  async criarRegra(r: { padrao: string; descricao?: string; categoria: string; subcategoria?: string | null; contaId?: string | null }) {
+  async criarRegra(r: { padrao: string; descricao?: string; categoria: string; subcategoria?: string | null; contaId?: string | null; quem?: Pessoa | '' }) {
     const agora = new Date().toISOString();
     const regra = {
       id: novoId('reg'), padrao: r.padrao, conta_id: r.contaId ?? '', descricao: r.descricao ?? '', categoria: r.categoria,
-      subcategoria: r.subcategoria ?? '', natureza: '', quem: '', recorrencia_id: '', prioridade: 0, vezes_usada: 0, ativa: true,
+      subcategoria: r.subcategoria ?? '', natureza: '', quem: r.quem ?? '', recorrencia_id: '', prioridade: 0, vezes_usada: 0, ativa: true,
       excluido: false, criado_em: agora, atualizado_em: agora,
     };
     this.set({ base: { ...this.estado.base!, regras: [...this.estado.base!.regras, regra] } });
@@ -1120,7 +1313,7 @@ export class App {
     const pendentes = this.estado.base!.caixaEntrada.filter(
       (c) => c.status === 'novo' && !c.lancamento_id && regraCasa(r.padrao, String(c.texto ?? '')) && !String(c.tipo_sugerido).startsWith('transferencia'),
     );
-    await this.atualizarCaixa(pendentes.map((c) => ({ id: c.id, categoria: r.categoria, subcategoria: r.subcategoria ?? '' })));
+    if (r.categoria) await this.atualizarCaixa(pendentes.map((c) => ({ id: c.id, categoria: r.categoria, subcategoria: r.subcategoria ?? '' })));
   }
 
   async reenviar() {
@@ -1269,6 +1462,14 @@ function lerIds(): Partial<IdsBase> | null {
   }
 }
 
+
+/** Aplica na lista as mudanças de cada registro (pelo id). */
+function trocar<T extends object>(lista: T[], mudancas: object[]): T[] {
+  if (!mudancas.length) return lista;
+  const id = (x: object) => String((x as { id?: unknown }).id);
+  const porId = new Map(mudancas.map((m) => [id(m), m]));
+  return lista.map((x) => (porId.has(id(x)) ? { ...x, ...porId.get(id(x)) } : x));
+}
 
 /** Ajustes que o usuário faz ao confirmar uma sugestão (nome, categoria, pessoa, observação). */
 export type AjusteConfirmacao = Partial<Pick<Lancamento, 'descricao' | 'categoria' | 'subcategoria' | 'quem' | 'observacao'>>;

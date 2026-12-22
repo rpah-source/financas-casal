@@ -106,7 +106,7 @@ function AbaMes({ mes, abrirExtrato }: { mes: string; abrirExtrato: (f: FiltroEx
           <li><span>÷ {s.semanas} semanas, para baixo em múltiplos de R$ 10</span><span>{formatarBRL(s.valor)}</span></li>
         </ul>
         {s.variaveisDoMes <= 0 && <p class="alerta-ambar">Os compromissos do mês já passam das entradas.</p>}
-        <p class="discreto">Para a tela Semana usar este valor: na planilha, aba Parametros, chave semanada.modo = sugerida (a opção chega em Ajustes no M7).</p>
+        <p class="discreto">Para escolher entre este valor e um definido por você: Ajustes › Semana.</p>
       </details>
 
       <div class="cartao">

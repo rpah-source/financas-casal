@@ -78,7 +78,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
   const novos = ordenar(pendentes.filter((c) => c.fonte === 'importacao' && !c.lancamento_id));
   const externos = ordenar(pendentes.filter((c) => c.fonte !== 'importacao'));
   const conta = (id: unknown) => base.contas.find((c) => c.id === id);
-  const lanc = (id: unknown) => base.lancamentos.find((l) => l.id === id);
+  const lanc = (id: unknown) => base.lancamentos.find((l) => l.id === id && !l.excluido);
 
   // Lançados no app, mas não estão na fatura (da última importação de cartão).
   const ultimaImp = [...base.importacoes].reverse().find((i) => i.fatura_id);
@@ -678,7 +678,7 @@ function BarraSelecao({ sel, ids, rotulo, ocupado, executar }: { sel: Selecao; i
 function FolhaSugestao({ item, fechar }: { item: RegistroGenerico; fechar: () => void }) {
   const [{ base, hoje }, app] = useApp();
   const toast = useToast();
-  const c = base!.lancamentos.find((l) => l.id === item.lancamento_id);
+  const c = base!.lancamentos.find((l) => l.id === item.lancamento_id && !l.excluido);
   const pessoas = lerPessoas(base!.parametros, hoje);
   const [descricao, setDescricao] = useState(c?.descricao ?? '');
   const [cat, setCat] = useState<{ categoria: string | null; subcategoria: string | null }>({ categoria: c?.categoria ?? null, subcategoria: c?.subcategoria ?? null });

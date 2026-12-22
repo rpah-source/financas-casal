@@ -441,7 +441,7 @@ function Formulario(p: {
             ))}
           </select>
         </div>
-        <p class="discreto">Anexar comprovante chega no marco M7.</p>
+        <p class="discreto">Para anexar um comprovante, salve e abra o lançamento no Extrato.</p>
       </details>
 
       <div class="campo frase-inteira">

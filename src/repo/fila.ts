@@ -11,7 +11,7 @@ import type { Conhecidos, Repositorio } from './repositorio';
  * na mesma ordem. A tela mostra "N itens aguardando envio".
  */
 export interface Escrita {
-  op: 'inserir' | 'atualizar';
+  op: 'inserir' | 'atualizar' | 'atualizar_chave';
   aba: NomeAba;
   registros: Registro[];
   em: string;
@@ -20,6 +20,8 @@ export interface Escrita {
    * para que, mesmo enviada horas depois, ela só grave o que o app mudou.
    */
   antes?: Conhecidos;
+  /** Só em `atualizar_chave`: quais linhas mudar (abas sem id). */
+  chave?: Registro;
 }
 
 const CHAVE = 'fila-escritas';
@@ -72,6 +74,10 @@ export class RepositorioComFila implements Repositorio {
     if (!registros.length) return Promise.resolve();
     const antes = this.repo.marcar?.(registros);
     return this.escrever({ op: 'atualizar', aba, registros, em: new Date().toISOString(), antes });
+  }
+
+  atualizarPorChave(aba: NomeAba, chave: Registro, mudancas: Registro) {
+    return this.escrever({ op: 'atualizar_chave', aba, registros: [mudancas], em: new Date().toISOString(), chave });
   }
 
   versao() {
@@ -129,6 +135,7 @@ export class RepositorioComFila implements Repositorio {
 
   private async executar(e: Escrita) {
     if (e.op === 'inserir') await this.repo.inserir(e.aba, e.registros);
+    else if (e.op === 'atualizar_chave') await this.repo.atualizarPorChave(e.aba, e.chave!, e.registros[0]);
     else await this.repo.atualizarVarios(e.aba, e.registros, e.antes);
   }
 

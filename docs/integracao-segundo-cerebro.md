@@ -30,6 +30,10 @@ sem fatura correspondente entra **prevista** (D99).
 5. Nomes exatos: a categoria/subcategoria tem que existir em `Categorias`; o projeto/área,
    no Índice (ou em `ProjetosAreas`).
 
+Leia sempre os nomes atuais em `Contas` e `Categorias` antes de escrever: o usuário pode
+renomeá-los em Ajustes. O nome antigo de uma conta continua valendo como apelido; o de uma
+categoria, não.
+
 Não toque em nenhuma outra coluna de `Lancamentos` (ids, status, valores, datas, contas,
 `chave_dedupe`, `conciliado`, `origem`, `*_id`, `criado_em`).
 

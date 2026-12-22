@@ -17,6 +17,18 @@ export function nomeComprovante(p: { data: DataISO; descricao: string; valor: nu
   return `${p.data} – Comprovante – ${limparNome(p.descricao) || 'Sem descrição'} – R$ ${valor}.${p.ext}`;
 }
 
+/**
+ * Para qual pasta vai o comprovante (D70): com outro projeto ou área, a de
+ * Entrada, de onde o segundo cérebro distribui; senão, a de faturas e comprovantes.
+ */
+export function pastaDoComprovante(
+  destino: { pastaId: string | null } | undefined,
+  ids: { pasta_financas?: string; pasta_faturas?: string; pasta_entrada?: string },
+): { pasta: string | null; outraArea: boolean } {
+  const outraArea = Boolean(destino && destino.pastaId !== ids.pasta_financas && destino.pastaId !== ids.pasta_faturas);
+  return { pasta: (outraArea && ids.pasta_entrada) || ids.pasta_faturas || null, outraArea };
+}
+
 /** Destino padrão quando não há projeto ou área específica. */
 export const DESTINO_PADRAO = 'Finanças Pessoais - Comprovantes';
 

@@ -162,6 +162,7 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
                 ) : (
                   <p class="discreto">O lançamento sugerido não existe mais.</p>
                 )}
+                {c && <MudouDe previsto={c} valor={Number(s.valor)} data={String(s.data)} />}
                 <div class="linha-botoes tres">
                   <button type="button" class="botao-primario" disabled={ocupado || !c} onClick={() => rodar(() => app.confirmarSugestao(s), 'Conciliado')}>É esse</button>
                   <button type="button" class="botao-secundario" disabled={ocupado || !c} onClick={() => setAjustando(s)}>Ajustar</button>
@@ -260,12 +261,12 @@ export function TelaRevisar({ voltar, importar }: { voltar: () => void; importar
             executar={(ids) => rodar(async () => {
               const escolhidos = externos.filter((i) => ids.has(String(i.id)));
               // Os que parecem já lançados ficam para conferir um a um (evita lançar em dobro).
-              const parecidos = escolhidos.filter((i) => app.lancamentoParecido(i, null));
+              const parecidos = escolhidos.filter((i) => app.lancamentoParecido(i, null) || app.previstoSugerido(i));
               const n = await app.aceitarVarios(escolhidos.filter((i) => !parecidos.includes(i)));
               selExt.limpar();
               const outros = escolhidos.length - parecidos.length - n;
               const avisos = [
-                parecidos.length ? `${parecidos.length} parecem já lançados: confira um a um` : '',
+                parecidos.length ? `${parecidos.length} parecem já lançados ou previstos: confira um a um` : '',
                 outros ? `${outros} sem valor ou conta: toque em Ajustar para completar` : '',
               ].filter(Boolean);
               toast({ texto: `${aceitos(n)}${avisos.length ? ` · ${avisos.join(' · ')}` : ''}` });
@@ -372,6 +373,7 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: R
   const p = app.previaCaixa(item);
   const [contaId, setContaId] = useState(p.contaId ?? '');
   const parecido = app.lancamentoParecido(item, contaId || null);
+  const previsto = parecido ? null : app.previstoSugerido(item);
   return (
     <div class={`cartao${sel.tem(String(item.id)) ? ' selecionado' : ''}`}>
       <div class="linha-selecao">
@@ -391,6 +393,10 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: R
           </div>
         </div>
       )}
+      {previsto && (
+        <PareceSerPrevisto item={item} previsto={previsto} contaId={contaId || null} rodar={rodar} ocupado={ocupado}
+          outro={p.valor && contaId ? () => rodar(() => app.aceitarCaixa(item, { contaId }), 'Lançado separado') : undefined} />
+      )}
       <p class="discreto">
         Entendi: {nomeTipoPrevia(p)} · {p.valor ? formatarBRL(p.valor) : 'sem valor'} · {ddmm(p.data)} · {p.descricao}
         {p.categoria ? ` · ${p.categoria}${p.subcategoria ? ` › ${p.subcategoria}` : ''}` : ''}
@@ -405,8 +411,42 @@ function ItemExterno({ item, ocupado, rodar, sel, ajustar, detalhar }: { item: R
         </div>
       )}
       <div class="linha-botoes">
-        <button type="button" class="botao-primario" disabled={ocupado || !p.valor || !contaId} onClick={() => rodar(() => app.aceitarCaixa(item, { contaId }), 'Lançado')}>Aceitar</button>
+        {!previsto && <button type="button" class="botao-primario" disabled={ocupado || !p.valor || !contaId} onClick={() => rodar(() => app.aceitarCaixa(item, { contaId }), 'Lançado')}>Aceitar</button>}
         <button type="button" class="botao-secundario" disabled={ocupado} onClick={() => rodar(() => app.descartarCaixa(item), 'Descartado')}>Descartar</button>
+      </div>
+    </div>
+  );
+}
+
+/** O que mudou entre o previsto e o que veio: valor, data ou os dois. */
+function MudouDe({ previsto, valor, data }: { previsto: Lancamento; valor: number; data: string }) {
+  if (previsto.status !== 'previsto') return null;
+  const mudouValor = Math.abs(previsto.valor - valor) >= 0.005;
+  if (!mudouValor && previsto.data_competencia === data) return null;
+  return (
+    <p class="discreto">
+      {mudouValor
+        ? <>O valor mudou de <strong>{formatarBRL(previsto.valor)}</strong> para <strong>{formatarBRL(valor)}</strong>.</>
+        : <>O valor é o mesmo; a data mudou de {ddmm(previsto.data_competencia)} para {ddmm(data)}.</>}
+    </p>
+  );
+}
+
+/** "Parece ser: Luz prevista de 01/12 — o valor mudou de X para Y" (D107). */
+function PareceSerPrevisto({ item, previsto, contaId, rodar, ocupado, outro, depois }: {
+  item: RegistroGenerico; previsto: Lancamento; contaId: string | null; ocupado?: boolean;
+  rodar: (f: () => Promise<unknown>, msg?: string) => Promise<void>; outro?: () => void; depois?: () => void;
+}) {
+  const [, app] = useApp();
+  const p = app.previaCaixa(item);
+  return (
+    <div class="cartao pergunta">
+      <p>Parece ser: <strong>{previsto.descricao || previsto.categoria}</strong>, prevista para {ddmm(previsto.data_competencia)}.</p>
+      <MudouDe previsto={previsto} valor={p.valor ?? 0} data={p.data} />
+      <div class="linha-botoes">
+        <button type="button" class="botao-primario" disabled={ocupado}
+          onClick={() => { void rodar(() => app.confirmarPrevisto(item, previsto, contaId), 'Lançado no lugar do previsto'); depois?.(); }}>É esse</button>
+        {outro && <button type="button" class="botao-secundario" disabled={ocupado} onClick={() => { outro(); depois?.(); }}>Não, é outro</button>}
       </div>
     </div>
   );
@@ -453,6 +493,7 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
   const nomeTipo = externo ? 'Ajustar e lançar' : transf ? 'Transferência' : p.emprestimo ? 'Empréstimo recebido' : tipo === 'receita' ? 'Entrada' : 'Gasto';
   const valorNum = Number(valorTexto.replace(/\./g, '').replace(',', '.'));
   const parecido = externo ? app.lancamentoParecido(item, contaId || null) : null;
+  const previsto = externo && !parecido ? app.previstoSugerido(item) : null;
 
   async function aceitar() {
     try {
@@ -489,6 +530,18 @@ function FolhaItem({ item, fechar, aposAceitar }: { item: RegistroGenerico; fech
             fechar();
           }}>É esse (não lançar de novo)</button>
         </div>
+      )}
+      {previsto && (
+        <PareceSerPrevisto item={item} previsto={previsto} contaId={contaId || null}
+          rodar={async (f, msg) => {
+            try {
+              await f();
+              toast({ texto: msg ?? 'Lançado' });
+              fechar();
+            } catch (e) {
+              setErro(e instanceof Error ? e.message : 'Não consegui lançar.');
+            }
+          }} />
       )}
       {externo && (
         <>
@@ -742,6 +795,7 @@ function FolhaDetalheCaixa({ item, fechar, ajustar, rodar }: { item: RegistroGen
   const falta = <span class="atencao-texto">falta escolher</span>;
   const transf = p.tipo === 'transferencia';
   const parecido = app.lancamentoParecido(item, p.contaId);
+  const previsto = parecido ? null : app.previstoSugerido(item);
   const doc = String(item.doc ?? '');
   const docSeguro = /^https:\/\//i.test(doc);
   const original = String(item.descricao_original ?? '');
@@ -785,8 +839,9 @@ function FolhaDetalheCaixa({ item, fechar, ajustar, rodar }: { item: RegistroGen
           <button type="button" class="botao-primario" onClick={() => { void rodar(() => app.vincularCaixa(item, parecido), item.doc ? 'Comprovante ligado ao lançamento' : 'Marcado como já lançado'); fechar(); }}>É esse (não lançar de novo)</button>
         </div>
       )}
+      {previsto && <PareceSerPrevisto item={item} previsto={previsto} contaId={p.contaId} rodar={rodar} depois={fechar} />}
       {!podeAceitar && <p class="discreto">Para lançar, complete o que falta em Ajustar.</p>}
-      <button type="button" class="botao-primario" disabled={!podeAceitar} onClick={() => { void rodar(() => app.aceitarCaixa(item, {}), 'Lançado'); fechar(); }}>Aceitar como está</button>
+      <button type="button" class={previsto ? 'botao-secundario' : 'botao-primario'} disabled={!podeAceitar} onClick={() => { void rodar(() => app.aceitarCaixa(item, {}), 'Lançado'); fechar(); }}>{previsto ? 'Não é esse: lançar separado' : 'Aceitar como está'}</button>
       <button type="button" class="botao-secundario" onClick={ajustar}>Ajustar antes de lançar</button>
       <button type="button" class="botao-secundario" onClick={() => { void rodar(() => app.descartarCaixa(item), 'Descartado'); fechar(); }}>Descartar</button>
     </Folha>

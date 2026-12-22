@@ -13,9 +13,9 @@ import { ErroSemConexao, ErroSessao } from '../repo/fonte';
 import type { ItemIndice } from '../domain/indice';
 import { criarLancamento, duplicarLancamento, type NovoLancamento } from '../domain/lancamento';
 import { gerarParcelasDivida, gerarPrevistos } from '../domain/recorrencias';
-import { casarComPrevisto, procurarPrevisto } from '../domain/casamento';
+import { casarComPrevisto, procurarPrevisto, sugerirPrevisto } from '../domain/casamento';
 import { statusInicial } from '../domain/status';
-import { comTag, itensAutomaticos, planejarAceiteAutomatico, TAG_CLAUDE } from '../domain/importacao/automatico';
+import { comTag, itensAutomaticos, planejarAceiteAutomatico, previstosReservados, TAG_CLAUDE, type PlanoAutomatico } from '../domain/importacao/automatico';
 import {
   cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaParaPagamento, obterFatura, recalcularFatura, sincronizarFaturas, type Fatura,
 } from '../domain/faturas';
@@ -323,9 +323,8 @@ export class App {
     if (!base) throw new Error('Os dados ainda não carregaram');
     const lancamento = criarLancamento(n, { contas: base.contas, categorias: base.categorias, hoje: this.estado.hoje });
     const janelaDias = lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5);
-    const previsto = procurarPrevisto({
-      novo: lancamento, lancamentos: base.lancamentos, recorrencias: base.recorrencias, regras: base.regras, regraId, janelaDias,
-    });
+    const procura = { novo: lancamento, lancamentos: base.lancamentos, recorrencias: base.recorrencias, regras: base.regras, regraId, janelaDias };
+    const previsto = procurarPrevisto(procura) ?? sugerirPrevisto(procura);
     return { lancamento, previsto };
   }
 
@@ -965,20 +964,7 @@ export class App {
         parametros: base.parametros, recorrencias: base.recorrencias, ctx: this.contextoCaixa(),
         janelaDias: lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5),
       });
-      const alt = new Map(plano.alterados.map((l) => [l.id, l]));
-      this.set({
-        base: {
-          ...this.estado.base!,
-          faturas: [...this.estado.base!.faturas, ...plano.faturasNovas],
-          lancamentos: [...this.estado.base!.lancamentos.map((l) => alt.get(l.id) ?? l), ...plano.novos],
-        },
-      });
-      await this.escrever(async () => {
-        if (plano.faturasNovas.length) await this.repo!.inserir('Faturas', plano.faturasNovas as unknown as Registro[]);
-        if (plano.alterados.length) await this.repo!.atualizarVarios('Lancamentos', plano.alterados as unknown as Registro[]);
-        if (plano.novos.length) await this.repo!.inserir('Lancamentos', plano.novos as unknown as Registro[]);
-      });
-      await this.atualizarCaixa(plano.aceitos);
+      await this.aplicarPlano(plano);
       if (plano.novos.some((l) => l.parcela_num)) await this.completarParcelas();
       let transf = 0;
       for (const t of plano.transferencias) {
@@ -989,6 +975,51 @@ export class App {
     } catch {
       return 0; // nada some: os itens continuam em Revisar
     }
+  }
+
+  private async aplicarPlano(plano: PlanoAutomatico) {
+    const alt = new Map(plano.alterados.map((l) => [l.id, l]));
+    this.set({
+      base: {
+        ...this.estado.base!,
+        faturas: [...this.estado.base!.faturas, ...plano.faturasNovas],
+        lancamentos: [...this.estado.base!.lancamentos.map((l) => alt.get(l.id) ?? l), ...plano.novos],
+      },
+    });
+    await this.escrever(async () => {
+      if (plano.faturasNovas.length) await this.repo!.inserir('Faturas', plano.faturasNovas as unknown as Registro[]);
+      if (plano.alterados.length) await this.repo!.atualizarVarios('Lancamentos', plano.alterados as unknown as Registro[]);
+      if (plano.novos.length) await this.repo!.inserir('Lancamentos', plano.novos as unknown as Registro[]);
+    });
+    await this.atualizarCaixa(plano.aceitos);
+  }
+
+  /** Conta prevista que este item da caixa parece ser, mesmo com outro valor (D107). */
+  previstoSugerido(item: RegistroGenerico): Lancamento | null {
+    const base = this.estado.base!;
+    const p = previaCaixa(item, this.contextoCaixa());
+    if (!p.valor || p.emprestimo || p.tipo === 'transferencia') return null;
+    const reservados = previstosReservados(base.caixaEntrada);
+    return sugerirPrevisto({
+      novo: { id: '', tipo: p.tipo, valor: p.valor, data_competencia: p.data, descricao: p.descricao } as Lancamento,
+      texto: String(item.texto ?? ''), regraId: p.regraId, regras: base.regras, recorrencias: base.recorrencias,
+      lancamentos: base.lancamentos.filter((l) => !reservados.has(l.id)),
+      janelaDias: lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5),
+    });
+  }
+
+  /** "É esse" (D107): o previsto recebe o valor e a data reais, no lugar. */
+  async confirmarPrevisto(item: RegistroGenerico, previsto: Lancamento, contaId?: string | null) {
+    const base = this.estado.base!;
+    const conta = contaId || previaCaixa(item, this.contextoCaixa()).contaId || previsto.conta_id;
+    const plano = planejarAceiteAutomatico({
+      itens: [{ ...item, conta_id: conta }], lancamentos: base.lancamentos, faturas: base.faturas, caixaEntrada: base.caixaEntrada,
+      parametros: base.parametros, recorrencias: base.recorrencias, ctx: this.contextoCaixa(),
+      janelaDias: lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5),
+      confirmados: new Map([[String(item.id), previsto.id]]),
+    });
+    if (plano.ficam.length) throw new Error(plano.ficam[0].motivo);
+    await this.aplicarPlano(plano);
   }
 
   /** "É esse" (SPEC 8.4, item 2): atualiza o candidato com os dados do banco. */
@@ -1043,13 +1074,14 @@ export class App {
     const conta = contaId ?? p.contaId;
     if (!p.valor) return null;
     const janela = lerParametroNumero(base.parametros, 'conciliacao.janela_dias', this.estado.hoje, 5);
-    return (
-      base.lancamentos.find(
-        (l) =>
-          !l.excluido && l.status !== 'cancelado' && (!conta || l.conta_id === conta) &&
-          Math.abs(l.valor - p.valor!) < 0.005 && Math.abs(diffDias(l.data_competencia, p.data)) <= janela,
-      ) ?? null
+    const parecidos = base.lancamentos.filter(
+      (l) =>
+        !l.excluido && l.status !== 'cancelado' && (!conta || l.conta_id === conta) &&
+        // Previsto de recorrência não está "já lançado": quem cuida dele é previstoSugerido (D107).
+        !(l.status === 'previsto' && l.recorrencia_id) &&
+        Math.abs(l.valor - p.valor!) < 0.005 && Math.abs(diffDias(l.data_competencia, p.data)) <= janela,
     );
+    return parecidos.find((l) => l.status !== 'previsto') ?? parecidos[0] ?? null;
   }
 
   /** "É esse": liga o item (e o comprovante dele) a um lançamento existente. */

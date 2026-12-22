@@ -10,7 +10,8 @@ acrescentam linhas em `Lancamentos`: ali a única escrita permitida é a **corre
 classificação** descrita abaixo, sempre com aprovação do usuário. Desde 08/12/2026 (DECISIONS D100) o app **lança sozinho**, ao abrir, o
 que fontes externas escrevem na CaixaEntrada, com a tag `claude` no lançamento. Fica em
 **Revisar** só o que ele não consegue decidir com segurança (empréstimo, sem valor ou
-conta, transferência sem a outra conta, parecido com algo já lançado).
+conta, transferência sem a outra conta, parecido com algo já lançado, conta prevista que veio
+com outro valor ou data: D107).
 
 Para o app saber que o item veio de uma fatura ou extrato (e não de um comprovante
 avulso), ponha em `doc` o **mesmo link** do arquivo registrado em `Importacoes`. Na fatura,

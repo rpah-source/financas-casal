@@ -1,5 +1,13 @@
 # Changelog
 
+## Conta prevista que veio com outro valor — 22/12/2026
+- Quando chega uma conta que o app já esperava, mas com **valor bem diferente** (ex.: luz prevista de R$ 200 que veio R$ 150), ele não cria mais um lançamento repetido. Em **Revisar** aparece: "Parece ser: Luz, prevista para 01/12. O valor mudou de R$ 200 para R$ 150", com **É esse** e **Não, é outro**.
+- **É esse** atualiza a conta prevista com o valor e a data reais. **Não, é outro** lança separado.
+- Vale para o que o assistente manda, para extrato ou fatura importados no app e para o que você lança à mão (aí a pergunta aparece ao salvar).
+- Também vale quando o valor é parecido, mas o pagamento saiu em outro dia do mês.
+- Comprovante de uma conta prevista também passa a perguntar, em vez de duplicar.
+- Teste no celular: 1) toque em +; 2) lance uma conta fixa que ainda está prevista neste mês, com o mesmo nome e outro valor; 3) toque em Salvar: deve aparecer "O valor mudou de … para …". Se for só teste, não toque em Sim nem em Não: saia da tela e nada é gravado.
+
 ## Correções na planilha não se perdem e o app se atualiza sozinho — 22/12/2026
 - **O que você corrige direto na planilha fica.** Quando o app edita um lançamento, ele grava só o que você mudou na tela, e não a linha inteira. Vale também para o que ficou aguardando envio sem internet e para um lançamento que já estava aberto na tela.
 - **Ao voltar para o app** (trocar de aplicativo, desbloquear o iPhone), ele confere se a planilha mudou e recarrega sozinho.

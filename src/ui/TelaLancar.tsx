@@ -28,6 +28,9 @@ function nomeDia(d: string, hoje: string): string {
 
 type Aba = 'despesa' | 'receita' | 'transferencia';
 
+/** A pergunta aparece no fim do formulário: rola até ela para não ficar atrás do botão Salvar. */
+const mostrarNaTela = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
 /**
  * Lançamento rápido (SPEC 10.2): valor no teclado próprio, "Onde?",
  * conta, pessoa, data. Um gasto repetido entra em até 4 toques.
@@ -469,11 +472,14 @@ function Formulario(p: {
       {erro && <p class="erro-campo" role="alert">{erro}</p>}
 
       {pergunta && (
-        <div class="cartao pergunta" role="alertdialog" aria-label="Lançamento previsto parecido">
+        <div class="cartao pergunta" role="alertdialog" aria-label="Lançamento previsto parecido" ref={mostrarNaTela}>
           <p>
             É <strong>{pergunta.previsto.descricao || 'o lançamento previsto'}</strong> (previsão de{' '}
             {nomeDia(pergunta.previsto.data_competencia, hoje)}, {formatarBRL(pergunta.previsto.valor)})?
           </p>
+          {Math.abs(pergunta.previsto.valor - pergunta.lancamento.valor) >= 0.005 && (
+            <p class="discreto">O valor mudou de <strong>{formatarBRL(pergunta.previsto.valor)}</strong> para <strong>{formatarBRL(pergunta.lancamento.valor)}</strong>.</p>
+          )}
           <div class="linha-botoes">
             <button type="button" class="botao-primario" disabled={salvando}
               onClick={() => gravar(pergunta.lancamento, { ...pergunta.extra, casarCom: pergunta.previsto })}>Sim</button>

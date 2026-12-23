@@ -97,9 +97,9 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
         <div class="cartao">
           <p><strong>A semanada ainda não foi definida.</strong></p>
           <p class="discreto">
-            Ela é o valor por semana para os gastos do dia a dia. Pode ser definida na planilha (aba Parametros,
-            chave semanada.valor) ou em Ajustes, numa próxima versão.
+            Ela é o valor por semana para os gastos do dia a dia.
           </p>
+          <button type="button" class="botao-link" onClick={() => irPara('ajustes')}>Definir em Ajustes</button>
         </div>
       )}
 

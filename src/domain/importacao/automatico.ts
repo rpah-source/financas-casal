@@ -1,9 +1,10 @@
 import { diffDias } from '../dates';
 import { cicloDaCompra, eAvulsaPrevista, obterFatura, type Fatura } from '../faturas';
-import { casarComPrevisto, procurarPrevisto } from '../casamento';
+import { casarComPrevisto, diferencaDeValor, procurarPrevisto, sugerirPrevisto } from '../casamento';
+import { lugarTemOutrasCompras } from '../comparacao';
 import { similaridade } from '../similaridade';
 import type { Lancamento, Parametro, RegistroGenerico } from '../types';
-import { chaveDoc, importacaoDoItem, lancamentoDaCaixa, type ContextoCaixa } from './caixa';
+import { chaveDoc, importacaoDoItem, lancamentoDaCaixa, previaCaixa, type ContextoCaixa } from './caixa';
 
 /**
  * Aceite automático da caixa de entrada (D100, pedido do usuário em 08/12/2026).
@@ -39,6 +40,13 @@ export function itensAutomaticos(caixa: RegistroGenerico[]): RegistroGenerico[] 
   );
 }
 
+/** Previstos que um item importado, ainda em "Para confirmar", já aponta. */
+export function previstosReservados(caixa: RegistroGenerico[]): Set<string> {
+  return new Set(
+    caixa.filter((c) => (c.status ?? 'novo') === 'novo' && c.fonte === 'importacao' && c.lancamento_id && !c.excluido).map((c) => String(c.lancamento_id)),
+  );
+}
+
 export interface PlanoAutomatico {
   /** Lançamentos novos (com a tag `claude`). */
   novos: Lancamento[];
@@ -63,6 +71,8 @@ export function planejarAceiteAutomatico(p: {
   ctx: ContextoCaixa;
   janelaDias: number;
   agoraISO?: string;
+  /** O usuário disse "É esse" (D107): id do item → id do previsto que ele confirma. */
+  confirmados?: Map<string, string>;
 }): PlanoAutomatico {
   const agora = p.agoraISO ?? new Date().toISOString();
   const plano: PlanoAutomatico = { novos: [], alterados: [], faturasNovas: [], aceitos: [], transferencias: [], ficam: [] };
@@ -115,6 +125,23 @@ export function planejarAceiteAutomatico(p: {
     return r.fatura;
   };
 
+  const reservados = previstosReservados(p.caixaEntrada);
+  // Comprovante de um pagamento cuja linha do banco confirmou o previsto nesta mesma leva.
+  const confirmadosAgora = new Set<string>();
+  const anexarAoConfirmado = (item: RegistroGenerico, l: Lancamento): boolean => {
+    const c = [...confirmadosAgora].map((id) => alterados.get(id)!).find(
+      (x) =>
+        x.tipo === l.tipo && x.conta_id === l.conta_id && Math.abs(x.valor - l.valor) < 0.005 &&
+        Math.abs(diffDias(x.data_competencia, l.data_competencia)) <= p.janelaDias,
+    );
+    if (!c) return false;
+    confirmadosAgora.delete(c.id); // um comprovante por pagamento
+    alterados.set(c.id, { ...c, docs: juntarDocs(c.docs, item.doc) });
+    plano.aceitos.push({ ...item, status: 'aceito', lancamento_id: c.id });
+    return true;
+  };
+  const adiados: { item: RegistroGenerico; l: Lancamento; doBanco: boolean; previsto: Lancamento; sugerir: () => Lancamento | null; criarNovo: () => void }[] = [];
+
   for (const item of p.itens) {
     const sugerido = String(item.tipo_sugerido ?? '');
     if (sugerido.startsWith('transferencia')) {
@@ -147,19 +174,33 @@ export function planejarAceiteAutomatico(p: {
       );
     const dias = (c: Lancamento) => Math.abs(diffDias(c.data_competencia, l.data_competencia));
 
-    // 0) Previsto de recorrência (assinatura, conta fixa) que o banco confirma.
-    if (doBanco) {
-      const prev = procurarPrevisto({
-        novo: l, lancamentos: p.lancamentos.map(atual).filter((c) => !usados.has(c.id)),
-        recorrencias: p.recorrencias ?? [], regras: p.ctx.regras, janelaDias: p.janelaDias,
-      });
-      if (prev && prev.recorrencia_id && prev.conta_id === l.conta_id) {
+    const procura = () => ({
+      novo: l, texto, regraId: previaCaixa(item, p.ctx).regraId,
+      lancamentos: p.lancamentos.map(atual).filter((c) => !usados.has(c.id) && !reservados.has(c.id)),
+      recorrencias: p.recorrencias ?? [], regras: p.ctx.regras, janelaDias: p.janelaDias,
+    });
+
+    // Loja onde também se compram outras coisas: só valor igual casa sozinho (D108).
+    const casaSozinho = (prev: Lancamento) =>
+      Math.abs(prev.valor - l.valor) < 0.005 || !lugarTemOutrasCompras(prev, p.lancamentos, p.recorrencias ?? [], l.data_competencia);
+
+    // 0) Previsto de recorrência (assinatura, conta fixa) que o banco (ou o usuário, D107) confirma.
+    const idConfirmado = p.confirmados?.get(String(item.id));
+    if (doBanco || idConfirmado) {
+      const prev = idConfirmado ? p.lancamentos.find((c) => c.id === idConfirmado && c.status === 'previsto' && !c.excluido) : procurarPrevisto(procura());
+      if (idConfirmado && !prev) {
+        plano.ficam.push({ item, motivo: 'O previsto não está mais em aberto' });
+        continue;
+      }
+      if (prev && (idConfirmado || (prev.recorrencia_id && prev.conta_id === l.conta_id && casaSozinho(prev)))) {
+        if (l.quem === 'casal' && !item.quem) l = { ...l, quem: prev.quem };
         let casado = casarComPrevisto(prev, l, { contas: p.ctx.contas, hoje: p.ctx.hoje, agoraISO: agora });
         const f = faturaPara(casado, imp);
         if (f) casado = { ...casado, fatura_id: f.id, data_caixa: f.data_vencimento, status: f.status === 'paga' ? 'realizado' : 'agendado' };
         casado = { ...casado, descricao_original: String(item.texto ?? '') || casado.descricao_original || null, docs: juntarDocs(casado.docs, item.doc) };
         alterados.set(prev.id, casado);
         usados.add(prev.id);
+        confirmadosAgora.add(prev.id);
         plano.aceitos.push({ ...item, status: 'aceito', lancamento_id: prev.id });
         continue;
       }
@@ -212,18 +253,38 @@ export function planejarAceiteAutomatico(p: {
     }
 
     // 3) Novo.
-    const f = faturaPara(l, imp);
-    if (f) {
-      l = {
-        ...l,
-        fatura_id: f.id,
-        data_caixa: f.data_vencimento,
-        status: doBanco ? (f.status === 'paga' ? 'realizado' : 'agendado') : l.status,
-      };
-    }
-    l = { ...l, tags: comTag(l.tags, TAG_CLAUDE) };
-    plano.novos.push(l);
-    plano.aceitos.push({ ...item, status: 'aceito', lancamento_id: l.id });
+    const criarNovo = () => {
+      const f = faturaPara(l, imp);
+      if (f) {
+        l = {
+          ...l,
+          fatura_id: f.id,
+          data_caixa: f.data_vencimento,
+          status: doBanco ? (f.status === 'paga' ? 'realizado' : 'agendado') : l.status,
+        };
+      }
+      l = { ...l, tags: comTag(l.tags, TAG_CLAUDE) };
+      plano.novos.push(l);
+      plano.aceitos.push({ ...item, status: 'aceito', lancamento_id: l.id });
+    };
+    if (!doBanco && anexarAoConfirmado(item, l)) continue;
+    // Parece uma conta prevista, mas o valor (ou a data) mudou (D107): decide
+    // depois dos outros itens, porque um deles pode ser o casamento certo.
+    const sugerir = () => sugerirPrevisto(procura());
+    const previsto = sugerir();
+    if (previsto) adiados.push({ item, l, doBanco, previsto, sugerir, criarNovo });
+    else criarNovo();
+  }
+
+  // Cada previsto segura no máximo um item em Revisar: o de valor mais parecido.
+  adiados.sort((a, b) => diferencaDeValor(a.previsto, a.l) - diferencaDeValor(b.previsto, b.l));
+  for (const a of adiados) {
+    if (!a.doBanco && anexarAoConfirmado(a.item, a.l)) continue;
+    const previsto = a.sugerir();
+    if (previsto) {
+      usados.add(previsto.id);
+      plano.ficam.push({ item: a.item, motivo: 'Parece uma conta prevista, com outro valor ou data: confira se é ela' });
+    } else a.criarNovo();
   }
   plano.alterados = [...alterados.values()];
   return plano;

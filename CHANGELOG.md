@@ -1,10 +1,32 @@
 # Changelog
 
-## Fotografia: a lista soma igual à linha tocada — 22/12/2026
+## Fotografia: a lista soma igual à linha tocada — 23/12/2026
 - Tocar numa linha da **Fotografia** (Mês ou Categorias) abre o Extrato **só com o que entra naquela conta**. Antes apareciam também cancelados e itens fora da análise (ex.: empréstimo recebido em "Entradas"), e a soma da lista podia não bater. O Extrato avisa "só o que conta na Fotografia"; "Limpar" volta a mostrar tudo.
 - Botões de abas e filtros um pouco maiores, mais fáceis de tocar.
 - Conferido: confirmar a sugestão de uma **entrada** e importar o mesmo extrato de novo não duplica o lançamento.
 - Teste no celular: Fotografia › toque em "Entradas". O total do Extrato deve ser igual ao da linha.
+
+## M7 · Ajustes: mudar tudo pelo app — 22/12/2026
+**O que dá para fazer em Ajustes, sem abrir a planilha**
+- **Entradas:** salário, vale e outras entradas que se repetem.
+- **Contas e cartões:** nome, apelidos, final do cartão, conta que paga a fatura, fechamento e vencimento; criar conta ou cartão; esconder os que não usa mais. No vale, atalho para o crédito do mês.
+- **Semana:** semanada (o seu valor ou a sugerida pelo app), margem e dias em que cada semana começa.
+- **Organização:** contas que se repetem (criar, mudar, pausar), categorias (criar, renomear, esconder), regras de nomes (com quantas vezes cada uma foi usada), projetos/áreas e nomes das pessoas.
+- **"Vale a partir de quando?"** aparece quando você muda valor, dia, conta ou datas do cartão. O que é de antes dessa data não muda. Antes de salvar, o app mostra as próximas datas e valores.
+- Limite conhecido: se os dias novos do cartão fizerem o vencimento pular para outro mês, o app avisa e não muda nada.
+- Também corrigido: confirmar uma sugestão da fatura que aponta para um lançamento já apagado não faz mais o gasto sumir; ele volta para "Novos".
+- Teste no celular: 1) Ajustes › Semanada: confira o valor e toque em ✕; 2) Ajustes › Entradas › toque no salário, mude o valor, escolha o dia 1º do mês que vem e veja a linha "Próximas"; feche no ✕ se for só teste; 3) Ajustes › Contas e cartões › toque num cartão e confira fechamento e vencimento.
+
+## Conta prevista que veio com outro valor — 22/12/2026
+- Quando chega uma conta que o app já esperava, mas com **valor bem diferente** (ex.: luz prevista de R$ 200 que veio R$ 150), ele não cria mais um lançamento repetido. Em **Revisar** aparece: "Parece ser: Luz, prevista para 01/12. …", com a comparação dos dois valores e **É esse** e **Não, é outro**.
+- **É esse** atualiza a conta prevista com o valor e a data reais. **Não, é outro** lança separado.
+- Vale para o que o assistente manda, para extrato ou fatura importados no app e para o que você lança à mão (aí a pergunta aparece ao salvar).
+- Também vale quando o valor é parecido, mas o pagamento saiu em outro dia do mês.
+- Comprovante de uma conta prevista também passa a perguntar, em vez de duplicar.
+- **A pergunta traz tudo para você decidir:** nome completo da conta prevista e quando ela se repete; valor, data e conta do que **chegou** ao lado do que estava **previsto**; a diferença em reais, em % e em dias; as últimas compras no mesmo lugar; e o link do comprovante ou fatura, quando houver. A mesma comparação aparece quando o item parece algo **já lançado**.
+- **Loja onde você compra várias coisas** (ex.: a farmácia do remédio mensal): o app avisa que pode ser outra compra e só junta sozinho quando o valor é igual ao previsto. Antes, um valor apenas próximo já bastava.
+- **Virada do mês:** conta paga nos últimos 7 dias do mês anterior não reaparece mais como prevista no mês novo.
+- Teste no celular: 1) toque em +; 2) lance uma conta fixa que ainda está prevista neste mês, com o mesmo nome e outro valor; 3) toque em Salvar: deve aparecer "Parece ser: …" com a comparação. Se for só teste, não toque em nenhum dos dois botões: saia da tela e nada é gravado.
 
 ## Correções na planilha não se perdem e o app se atualiza sozinho — 22/12/2026
 - **O que você corrige direto na planilha fica.** Quando o app edita um lançamento, ele grava só o que você mudou na tela, e não a linha inteira. Vale também para o que ficou aguardando envio sem internet e para um lançamento que já estava aberto na tela.

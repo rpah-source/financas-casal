@@ -1,4 +1,6 @@
 import { diffDias } from '../dates';
+import { diferencaDeValor, sugerirPrevisto } from '../casamento';
+import { lugarTemOutrasCompras } from '../comparacao';
 import type { Fatura } from '../faturas';
 import { novoId } from '../ids';
 import { aplicarRegras, regraCasa } from '../regras';
@@ -158,6 +160,7 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
   );
   const usados = new Set<string>();
   const resultado: ResultadoConciliacao = { casados: [], caixa: [], sugeridos: 0, novos: 0, ignorados: 0, naoEncontrados: [] };
+  const semCandidato: { linha: LinhaImportada; tipo: TipoLancamento; item: RegistroGenerico }[] = [];
   const disponiveis = ctx.lancamentos.filter((l) => !l.excluido && !l.conciliado && l.status !== 'cancelado');
 
   linhas.forEach((l, i) => {
@@ -209,7 +212,9 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
         if (valorIgual(c) && dias(c) <= 2 && descParecida(c)) return true;
         if (c.status === 'previsto' && c.recorrencia_id) {
           const rec = ctx.recorrencias.find((r) => r.id === c.recorrencia_id);
-          return Boolean(rec?.padrao_banco) && regraCasa(String(rec!.padrao_banco), l.descricao) && dentroTol(c) && dias(c) <= ctx.janelaDias;
+          return Boolean(rec?.padrao_banco) && regraCasa(String(rec!.padrao_banco), l.descricao) && dentroTol(c) && dias(c) <= ctx.janelaDias &&
+            // Loja onde também se compram outras coisas: só valor igual casa sozinho (D108).
+            (valorIgual(c) || !lugarTemOutrasCompras(c, ctx.lancamentos, ctx.recorrencias, l.data));
         }
         return false;
       })
@@ -232,7 +237,7 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
     if (sugestao) usados.add(sugestao.id);
 
     const sug = transf ? null : aplicarRegras(l.descricao, ctx.regras, ctx.categorias, conta.id, tipo === 'emprestimo' ? 'receita' : tipo);
-    resultado.caixa.push({
+    const item: RegistroGenerico = {
       id: novoId('cxe'),
       recebido_em: agora,
       fonte: 'importacao',
@@ -254,10 +259,39 @@ export function conciliar(linhas: LinhaImportada[], ctx: ContextoConciliacao): R
       excluido: false,
       criado_em: agora,
       atualizado_em: agora,
-    });
+    };
+    resultado.caixa.push(item);
     if (sugestao) resultado.sugeridos++;
-    else resultado.novos++;
+    else {
+      resultado.novos++;
+      if (tipo === 'despesa' || tipo === 'receita') semCandidato.push({ linha: l, tipo, item });
+    }
   });
+
+  // 2b) Conta prevista que mudou de valor (D107): também é sugestão. Só depois
+  // de todas as linhas, para não tomar o previsto de quem casa melhor.
+  const reservados = new Set(ctx.caixaEntrada.filter((c) => (c.status ?? 'novo') === 'novo' && c.lancamento_id).map((c) => String(c.lancamento_id)));
+  const procurar = ({ linha: l, tipo }: (typeof semCandidato)[number]) =>
+    sugerirPrevisto({
+      novo: { id: '', tipo, valor: l.valor, data_competencia: l.data, descricao: l.descricao } as Lancamento,
+      lancamentos: disponiveis.filter((c) => !usados.has(c.id) && !reservados.has(c.id)),
+      recorrencias: ctx.recorrencias, regras: ctx.regras, janelaDias: ctx.janelaDias,
+      regraId: aplicarRegras(l.descricao, ctx.regras, ctx.categorias, conta.id, tipo).regraId,
+    });
+  semCandidato
+    .flatMap((x) => {
+      const previsto = procurar(x);
+      return previsto ? [{ x, dif: diferencaDeValor(previsto, x.linha) }] : [];
+    })
+    .sort((a, b) => a.dif - b.dif)
+    .forEach(({ x }) => {
+      const previsto = procurar(x);
+      if (!previsto) return;
+      usados.add(previsto.id);
+      x.item.lancamento_id = previsto.id;
+      resultado.novos--;
+      resultado.sugeridos++;
+    });
 
   // 5) Lançados no app, mas não estão na fatura/extrato.
   const datas = linhas.map((l) => l.data).sort();

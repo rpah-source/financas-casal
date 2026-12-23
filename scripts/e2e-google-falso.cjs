@@ -1,7 +1,7 @@
 // Teste de ponta a ponta do login + criação da planilha, com um Google SIMULADO.
-// Uso (só para quem desenvolve): preencher src/config.ts com valores falsos, 'npx vite build',
+// Uso (só para quem desenvolve; nada vai para o Google de verdade): 'npx vite build',
 // 'npx vite preview --port 4174', depois: NODE_PATH=$(npm root -g) node scripts/e2e-google-falso.cjs <pasta-prints>.
-// Lembre de desfazer a mudança em src/config.ts.
+// Todas as chamadas ao Google são interceptadas; src/config.ts não precisa mudar.
 const { chromium, devices } = require('playwright');
 const dir = process.argv[2];
 
@@ -188,6 +188,52 @@ window.google = window.google || {};
   await p.evaluate(() => window.dispatchEvent(new TouchEvent('touchend', { touches: [] })));
   await p.waitForSelector('text=Feira puxada', { timeout: 5000 });
   console.log('puxar para atualizar: ok');
+
+  // Ajustes (M7): cada edição grava só o necessário, e nada do passado muda.
+  const valorCel = (aba, linha, col) => linha[tabs[aba][0].indexOf(col)];
+  const conferir = (ok, texto) => { if (!ok) throw new Error('Ajustes: ' + texto); console.log('ajustes,', texto + ': ok'); };
+  const folha = () => p.locator('.folha').last();
+  const salvarFolha = async () => { await folha().locator('.botao-primario').click(); await p.waitForTimeout(700); };
+  const linhaAjuste = (t) => p.locator('.linha-ajuste', { hasText: t }).last();
+  await p.click('nav >> text=Ajustes');
+
+  await linhaAjuste('Semanada').click();
+  await p.fill('#sm-valor', '650');
+  await salvarFolha();
+  const semanadas = tabs.Parametros.filter(r => r[0] === 'semanada.valor').map(r => r[2]);
+  conferir(semanadas.includes('500') && semanadas.at(-1) === '650', 'semanada nova é uma linha a mais');
+
+  await p.click('text=+ Nova entrada que se repete');
+  await p.fill('#rc-nome', 'Entrada Exemplo'); await p.fill('#rc-valor', '1000'); await p.fill('#rc-dmes', '28');
+  await salvarFolha();
+  const [ano, mes] = hoje.split('-').map(Number);
+  const futuro = new Date(Date.UTC(ano, mes + 1, 1)).toISOString().slice(0, 10);
+  await linhaAjuste('Entrada Exemplo').click();
+  await p.fill('#rc-valor', '1100'); await p.fill('#aj-desde', futuro);
+  await salvarFolha();
+  conferir(tabs.Recorrencias.length === 3 && valorCel('Recorrencias', tabs.Recorrencias[1], 'fim') < futuro && valorCel('Recorrencias', tabs.Recorrencias[2], 'inicio') === futuro, 'valor futuro divide a recorrência');
+  const previstos = tabs.Lancamentos.filter(r => valorCel('Lancamentos', r, 'descricao') === 'Entrada Exemplo' && valorCel('Lancamentos', r, 'excluido') !== true)
+    .map(r => [valorCel('Lancamentos', r, 'data_competencia'), valorCel('Lancamentos', r, 'valor')]);
+  conferir(previstos.length >= 2 && previstos.every(([data, v]) => v === (data < futuro ? 1000 : 1100)), 'previstos de antes com o valor antigo');
+
+  await linhaAjuste('Conta Azul').click();
+  await p.fill('#ct-nome', 'Conta Céu');
+  await salvarFolha();
+  conferir(valorCel('Contas', tabs.Contas[1], 'nome') === 'Conta Céu' && valorCel('Contas', tabs.Contas[1], 'apelidos') === 'azul, Conta Azul', 'nome antigo da conta vira apelido');
+
+  await linhaAjuste('Categorias').click();
+  await linhaAjuste('Transporte').click();
+  await p.fill('#cg-nome', 'Locomoção');
+  await salvarFolha();
+  conferir(!tabs.Categorias.some(r => r[0] === 'Transporte') && tabs.Categorias.filter(r => r[0] === 'Locomoção').length > 1 && cel('categoria') === 'Locomoção', 'categoria renomeada em tudo');
+  await p.screenshot({ path: dir+'/ajustes-categorias.png' });
+  await folha().locator('[aria-label=Fechar]').click();
+
+  // Relê tudo da planilha: as mudanças continuam lá e nada virou problema novo.
+  await p.reload();
+  await p.waitForSelector('text=Conta Céu');
+  await p.waitForTimeout(800);
+  conferir(await p.locator('text=1 linha da planilha não foi lida').count() === 1 && await p.locator('text=1.100,00').count() === 1, 'tudo continua ao reabrir');
   console.log('erros:', errs);
   await b.close();
 })();

@@ -1,5 +1,9 @@
 import { useState } from 'preact/hooks';
 import { urlPasta, urlPlanilha } from '../storage/drive';
+import { AjustesContas } from './ajustes/Contas';
+import { AjustesOrganizacao } from './ajustes/Organizacao';
+import { AjustesEntradas } from './ajustes/Recorrencias';
+import { AjustesSemana } from './ajustes/Semana';
 import { useApp } from './useApp';
 
 export function TelaAjustes() {
@@ -66,13 +70,21 @@ export function TelaAjustes() {
         </div>
       )}
 
+      {base && (
+        <>
+          <AjustesEntradas />
+          <AjustesContas />
+          <AjustesSemana />
+          <AjustesOrganizacao />
+        </>
+      )}
+
       {modo === 'google' && ids?.planilha && (
         <>
           {estado.base && !ids.pasta_entrada && !ids.indice && (
             <div class="cartao atencao-suave">
               <p>
-                <strong>Planilha pronta.</strong> Complete contas, cartões e salário para a semana ficar certa: o
-                assistente Claude pode fazer a carga inicial direto na planilha.
+                <strong>Planilha pronta.</strong> Complete contas, cartões e salário acima para a semana ficar certa.
               </p>
             </div>
           )}
@@ -142,13 +154,6 @@ export function TelaAjustes() {
 
       {base && <LinhasComProblema />}
 
-      <div class="cartao">
-        <h2 class="titulo-cartao">Mais ajustes</h2>
-        <p class="discreto">
-          Contas, cartões, salário, semanada, categorias e regras chegam aqui nos próximos marcos. Por enquanto,
-          dá para editar direto na planilha: o app lê as mudanças ao abrir.
-        </p>
-      </div>
     </section>
   );
 }

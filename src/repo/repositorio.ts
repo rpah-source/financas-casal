@@ -1,7 +1,7 @@
 import { montarBase, type Base, type Regravacao } from '../domain/base';
 import { lerAba, mesmoCampo, mesmoValor, montarLinha, paraCelula, type AbaLida, type Registro } from '../domain/linhas';
 import { aba as specAba, ABAS, NOMES_ABAS, type NomeAba } from '../domain/schema';
-import type { Celula } from '../domain/valores';
+import { normalizar, type Celula } from '../domain/valores';
 import type { CelulaParaGravar, FonteTabelas } from './fonte';
 
 /**
@@ -17,6 +17,11 @@ export interface Repositorio {
    * que mudaram em relação a `antes` (de `marcar`); sem ele, chama `marcar` na hora.
    */
   atualizarVarios(aba: NomeAba, registros: Registro[], antes?: Conhecidos): Promise<void>;
+  /**
+   * Edita linhas de uma aba sem `id` (Categorias, ProjetosAreas): acha todas em que as
+   * colunas de `chave` batem e grava só as células de `mudancas`.
+   */
+  atualizarPorChave(aba: NomeAba, chave: Registro, mudancas: Registro): Promise<void>;
   /**
    * Anota que o app passou a conhecer estes registros assim e devolve como os
    * conhecia antes. É síncrono: duas edições seguidas do mesmo registro (mesmo sem
@@ -34,6 +39,8 @@ export interface Repositorio {
  * Comparar com ele diz o que a edição mudou de verdade.
  */
 export type Conhecidos = Record<string, Registro>;
+
+const mesmoNome = (a: unknown, b: unknown) => normalizar(String(a ?? '')) === normalizar(String(b ?? ''));
 
 export class RepositorioPlanilha implements Repositorio {
   private cabecalhos: Partial<Record<NomeAba, string[]>> = {};
@@ -76,6 +83,11 @@ export class RepositorioPlanilha implements Repositorio {
       const ids = new Set((await this.fonte.lerColuna(aba, cab.indexOf('id'))).map(String));
       novos = registros.filter((r) => !ids.has(String(r.id)));
     }
+    const colunasChave = specAba(aba).chave;
+    if (colunasChave) {
+      const { linhas } = await this.lerAgora(aba);
+      novos = registros.filter((r) => !linhas.some((l) => colunasChave.every((c) => mesmoNome(l.registro[c], r[c]))));
+    }
     if (!novos.length) return;
     await this.fonte.anexar(aba, novos.map((r) => montarLinha(cab, r)));
   }
@@ -96,6 +108,24 @@ export class RepositorioPlanilha implements Repositorio {
       return celulasDoRegistro(cab, registro, pos + 1, (coluna) => !antes[id] || !mesmoCampo(antes[id][coluna], registro[coluna]));
     });
     await this.fonte.gravarCelulas(aba, celulas);
+  }
+
+  async atualizarPorChave(aba: NomeAba, chave: Registro, mudancas: Registro): Promise<void> {
+    const { cabecalho, linhas } = await this.lerAgora(aba);
+    const bate = (r: Registro, k: Registro) => Object.keys(k).every((c) => mesmoNome(r[c], k[c]));
+    const achadas = linhas.filter((l) => bate(l.registro, chave));
+    if (!achadas.length) {
+      // Reenvio de uma troca de nome que já tinha chegado: nada a fazer.
+      if (linhas.some((l) => bate(l.registro, { ...chave, ...mudancas }))) return;
+      throw new Error(`Não achei "${Object.values(chave).filter(Boolean).join(' › ')}" na aba ${aba}`);
+    }
+    await this.fonte.gravarCelulas(aba, achadas.flatMap((l) =>
+      celulasDoRegistro(cabecalho, mudancas, l.linha, (coluna, i) => !mesmoValor(l.bruta[i], paraCelula(mudancas[coluna] ?? null)))));
+  }
+
+  private async lerAgora(aba: NomeAba): Promise<AbaLida> {
+    const cru = await this.fonte.lerAbas([aba]);
+    return lerAba(specAba(aba), cru[aba] ?? [[]], this.agora());
   }
 
   marcar(registros: Registro[]): Conhecidos {

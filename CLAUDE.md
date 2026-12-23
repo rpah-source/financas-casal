@@ -24,6 +24,7 @@ src/storage/   DriveStorage: MemoryStorage | GoogleDriveStorage
 src/google/    login (GIS), Picker, cliente HTTP
 src/bootstrap/ criação da planilha base
 src/domain/importacao/  leitores OFX/CSV/texto e conciliação (8.2–8.4); exemplos anonimizados em samples/
+src/ui/ajustes/ telas de Ajustes (M7); regras em domain/vigencia.ts, editarRecorrencia.ts, editarCartao.ts, editarCategorias.ts, editarConta.ts
 src/demo/      dados fictícios do modo demonstração (viram uma planilha em memória)
 src/pwa/       registro do service worker
 src/config.ts  Client ID e chave de API (públicos)

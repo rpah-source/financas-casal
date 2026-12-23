@@ -1,5 +1,5 @@
 import { diffDias } from '../dates';
-import { cicloDaCompra, eAvulsaPrevista, obterFatura, type Fatura } from '../faturas';
+import { cicloDaCompra, eAvulsaPrevista, faturaDaImportacao, obterFatura, type Fatura } from '../faturas';
 import { casarComPrevisto, diferencaDeValor, procurarPrevisto, sugerirPrevisto } from '../casamento';
 import { lugarTemOutrasCompras } from '../comparacao';
 import { similaridade } from '../similaridade';
@@ -98,26 +98,14 @@ export function planejarAceiteAutomatico(p: {
   const faturaPara = (l: Lancamento, imp: RegistroGenerico | undefined): Fatura | null => {
     const conta = contaDe(l.conta_id);
     if (conta?.tipo !== 'cartao') return null;
-    let f = imp?.fatura_id ? faturas.find((x) => x.id === imp.fatura_id && !x.excluido) : undefined;
-    // "2026-11 – Fatura – Cartão X" → fatura que vence em 2026-11.
-    const comp = String(imp?.nome_arquivo ?? '').match(/^(\d{4}-\d{2})\s*[–-]\s*Fatura/i)?.[1];
-    if (!f && comp) {
-      f = faturas.find((x) => !x.excluido && x.cartao_id === conta.id && x.competencia === comp);
-      if (!f) {
-        const ciclo = [-1, 0, 1, 2]
-          .map((d) => cicloDaCompra(conta.id, l.data_competencia, p.parametros, d))
-          .find((c) => c?.competencia === comp);
-        if (ciclo) f = criar(conta.id, ciclo);
-      }
-    }
-    if (!f) {
-      const ciclo = cicloDaCompra(conta.id, l.data_competencia, p.parametros);
-      if (ciclo) f = criar(conta.id, ciclo);
-    }
-    return f ?? null;
+    const daImportacao = faturaDaImportacao({
+      importacao: imp, cartaoId: conta.id, dataCompra: l.data_competencia, faturas, parametros: p.parametros, hoje: p.ctx.hoje, agoraISO: agora,
+    });
+    if (daImportacao) return guardar(daImportacao);
+    const ciclo = cicloDaCompra(conta.id, l.data_competencia, p.parametros);
+    return ciclo ? guardar(obterFatura(faturas, conta.id, ciclo, p.ctx.hoje, agora)) : null;
   };
-  const criar = (contaId: string, ciclo: NonNullable<ReturnType<typeof cicloDaCompra>>) => {
-    const r = obterFatura(faturas, contaId, ciclo, p.ctx.hoje, agora);
+  const guardar = (r: { fatura: Fatura; nova: boolean }): Fatura => {
     if (r.nova) {
       faturas = [...faturas, r.fatura];
       plano.faturasNovas.push(r.fatura);

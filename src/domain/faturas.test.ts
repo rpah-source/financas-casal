@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aplicarPagamento, cicloDaCompra, criarParcelamento, faturaParaPagamento, obterFatura, sincronizarFaturas, totalFatura, type Fatura,
+  aplicarPagamento, cicloDaCompra, criarParcelamento, faturaDaImportacao, faturaParaPagamento, obterFatura, religarPagamentos, sincronizarFaturas, totalFatura, type Fatura,
 } from './faturas';
 import { criarLancamento } from './lancamento';
-import type { Conta, Parametro } from './types';
+import type { Conta, Lancamento, Parametro } from './types';
 
 const HOJE = '2026-11-20';
 const contas = [
@@ -162,5 +162,69 @@ describe('fatura da importação', async () => {
   });
   it('pelo fim do período do OFX (fechamento mais próximo)', () => {
     expect(cicloDaImportacao('cta_verde', { fim: '2026-10-30', datas: [] }, params)?.competencia).toBe('2026-11');
+  });
+});
+
+describe('religar pagamentos que ficaram sem fatura (D118)', () => {
+  const DEPOIS = '2027-01-15';
+  const fatura = (competencia: string, fechamento: string, vencimento: string, o: Partial<Fatura> = {}): Fatura =>
+    ({ id: `fat_${competencia}`, cartao_id: 'cta_verde', competencia, data_fechamento: fechamento, data_vencimento: vencimento, status: 'fechada', ...o });
+  const dez = fatura('2026-12', '2026-11-29', '2026-12-07');
+  const jan = fatura('2027-01', '2026-12-29', '2027-01-07');
+  const item = (f: Fatura, valor: number) => ({ ...compra('2026-11-10', valor), fatura_id: f.id, status: 'agendado' as const });
+  const pagar = (data: string, valor: number, o: object = {}) => ({
+    ...criarLancamento(
+      { tipo: 'transferencia', valor, descricao: 'Pagamento', contaId: 'cta_azul', contaDestinoId: 'cta_verde', data, quem: 'casal' },
+      { ...ctx, hoje: DEPOIS },
+    ), ...o,
+  });
+  const ligar = (faturas: Fatura[], lancamentos: Lancamento[]) =>
+    religarPagamentos({ faturas, lancamentos, hoje: DEPOIS }).map((l) => [l.id, l.fatura_id]);
+
+  it('pagamento que entrou antes de a fatura existir é ligado', () => {
+    const pg = pagar('2026-12-07', 500);
+    expect(ligar([dez], [pg, item(dez, 500)])).toEqual([[pg.id, dez.id]]);
+  });
+  it('parte paga bem antes do vencimento + o resto: liga as duas', () => {
+    const [a, b] = [pagar('2026-11-15', 200), pagar('2026-12-07', 300)];
+    expect(ligar([dez], [a, b, item(dez, 500)])).toEqual([[a.id, dez.id], [b.id, dez.id]]);
+  });
+  it('fatura paga em parte: liga o pagamento que faltava', () => {
+    const [a, b] = [pagar('2026-11-15', 200), pagar('2026-12-07', 300, { fatura_id: dez.id })];
+    expect(ligar([{ ...dez, status: 'paga_parcial' }], [a, b, item(dez, 500)])).toEqual([[a.id, dez.id]]);
+  });
+  it('duas combinações possíveis: não escolhe nenhuma', () => {
+    const ls = [pagar('2026-11-15', 200), pagar('2026-11-16', 200), pagar('2026-12-07', 300), item(dez, 500)];
+    expect(ligar([dez], ls)).toEqual([]);
+  });
+  it('valor que não fecha a conta fica solto', () => {
+    expect(ligar([dez], [pagar('2026-12-07', 100), item(dez, 500)])).toEqual([]);
+  });
+  it('pagamento antigo não quita a fatura atual (D78)', () => {
+    expect(ligar([jan], [pagar('2026-11-07', 500), item(jan, 500)])).toEqual([]);
+    expect(ligar([jan], [pagar('2026-12-07', 503), item(jan, 500)])).toEqual([]);
+  });
+  it('entre duas faturas parecidas, fica com a do vencimento mais perto', () => {
+    const pg = pagar('2027-01-07', 500);
+    expect(ligar([dez, jan], [pg, item(dez, 500), item(jan, 500)])).toEqual([[pg.id, jan.id]]);
+  });
+  it('ignora fatura aberta ou paga e pagamento previsto, excluído ou de outro cartão', () => {
+    const fev = fatura('2027-02', '2027-01-29', '2027-02-07', { status: 'aberta' });
+    expect(ligar([fev], [pagar('2027-01-10', 500), item(fev, 500)])).toEqual([]);
+    expect(ligar([{ ...dez, status: 'paga' }], [pagar('2026-12-07', 500), item(dez, 500)])).toEqual([]);
+    const fora = [{ status: 'agendado' }, { excluido: true }, { conta_destino_id: 'cta_outro' }].map((o) => pagar('2026-12-07', 500, o));
+    expect(ligar([dez], [...fora, item(dez, 500)])).toEqual([]);
+  });
+});
+
+describe('fatura da importação (D119)', () => {
+  const p0 = { cartaoId: 'cta_verde', dataCompra: '2026-11-29', faturas: [] as Fatura[], parametros: params, hoje: HOJE };
+  it('compra do dia do fechamento fica na fatura do nome do arquivo', () => {
+    const r = faturaDaImportacao({ ...p0, importacao: { id: 'imp_1', nome_arquivo: '2026-12 – Fatura – Cartão Verde.pdf' } });
+    expect(r).toMatchObject({ nova: true, fatura: { competencia: '2026-12', data_vencimento: '2026-12-07' } });
+  });
+  it('sem ligação e sem competência no nome, quem decide é a data', () => {
+    expect(faturaDaImportacao({ ...p0, importacao: { id: 'imp_1', nome_arquivo: '2026-12 – Extrato – Conta Azul.pdf' } })).toBeNull();
+    expect(faturaDaImportacao({ ...p0, importacao: undefined })).toBeNull();
   });
 });

@@ -1,5 +1,11 @@
 # Changelog
 
+## Fatura paga não fica mais como aberta — 23/12/2026
+- **Pagamento lançado antes da fatura:** quando a fatura chega depois, o app liga os dois sozinho e ela vira paga.
+- **Fatura paga em partes** (ex.: uma parte bem antes do vencimento e o resto no dia): o app junta os pagamentos quando a soma fecha com o total. Se houver mais de uma combinação possível, ele não escolhe por você.
+- **Compra do dia do fechamento**, aceita à mão em Revisar, fica na fatura em que ela veio, e não na seguinte.
+- Teste no celular: 1) abra o app com internet e espere atualizar; 2) veja as faturas em aberto: só devem aparecer as que você ainda não pagou; 3) toque numa fatura paga e confira o pagamento.
+
 ## Fotografia: a lista soma igual à linha tocada — 23/12/2026
 - Tocar numa linha da **Fotografia** (Mês ou Categorias) abre o Extrato **só com o que entra naquela conta**. Antes apareciam também cancelados e itens fora da análise (ex.: empréstimo recebido em "Entradas"), e a soma da lista podia não bater. O Extrato avisa "só o que conta na Fotografia"; "Limpar" volta a mostrar tudo.
 - Botões de abas e filtros um pouco maiores, mais fáceis de tocar.

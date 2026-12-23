@@ -17,7 +17,8 @@ import { casarComPrevisto, procurarPrevisto, sugerirPrevisto } from '../domain/c
 import { statusInicial } from '../domain/status';
 import { comTag, itensAutomaticos, planejarAceiteAutomatico, previstosReservados, TAG_CLAUDE, type PlanoAutomatico } from '../domain/importacao/automatico';
 import {
-  cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaParaPagamento, obterFatura, recalcularFatura, sincronizarFaturas, type Fatura,
+  cicloDaCompra, cicloDaImportacao, criarParcelamento, faturaDaImportacao, faturaParaPagamento, obterFatura, recalcularFatura, religarPagamentos,
+  sincronizarFaturas, type Fatura,
 } from '../domain/faturas';
 import type { Lancamento } from '../domain/types';
 import { aplicarMudancas, soMudancas, type Registro } from '../domain/linhas';
@@ -245,6 +246,7 @@ export class App {
       await this.sincronizarCartoes();
       await this.completarParcelas();
       await this.aceitarAutomatico();
+      await this.religarPagamentos();
       if (this.estado.modo === 'google' && this.estado.ids?.planilha) {
         await this.armazem.gravar(`base:${this.estado.ids.planilha}`, base).catch(() => {});
       }
@@ -756,6 +758,21 @@ export class App {
     });
   }
 
+  /** Liga pagamentos que ficaram sem fatura e refaz a situação delas (D118). */
+  async religarPagamentos() {
+    const base = this.estado.base;
+    if (!base || !this.repo) return;
+    const ligados = religarPagamentos({ faturas: base.faturas, lancamentos: base.lancamentos, hoje: this.estado.hoje });
+    if (!ligados.length) return;
+    this.mudarLancamentos((ls) => trocar(ls, ligados));
+    try {
+      await this.escrever(() => this.repo!.atualizarVarios('Lancamentos', ligados as unknown as Registro[]));
+      for (const id of new Set(ligados.map((l) => l.fatura_id!))) await this.recalcularFatura(id);
+    } catch {
+      // Sem conseguir gravar, tenta de novo na próxima abertura.
+    }
+  }
+
   /** Registra o pagamento de uma fatura (transferência da conta para o cartão). */
   async pagarFatura(fatura: Fatura, valor: number, contaId: string, data: string): Promise<Lancamento> {
     const base = this.estado.base!;
@@ -1039,6 +1056,7 @@ export class App {
     for (const id of new Set(r.casados.filter((l) => l.tipo === 'transferencia' && l.fatura_id).map((l) => l.fatura_id!))) {
       await this.recalcularFatura(id);
     }
+    await this.religarPagamentos();
     const resumo: ResumoImportacao = {
       importacaoId, contaId: conta.id, faturaId: fatura?.id ?? null, linhas: linhas.length, casados: r.casados.length,
       sugeridos: r.sugeridos, novos: r.novos, ignorados: r.ignorados, ignoradasNoArquivo: p.lido?.ignoradas ?? 0,
@@ -1077,11 +1095,22 @@ export class App {
     const base = this.estado.base!;
     const l0 = lancamentoDaCaixa(item, this.contextoCaixa(), ajustes);
     const l = tag ? { ...l0, tags: comTag(l0.tags, tag) } : l0;
-    const imp = importacaoDoItem(item, base.importacoes);
-    const faturaId = l.tipo !== 'transferencia' ? ((imp?.fatura_id as string) || null) : null;
+    let faturaId: string | null = null;
+    if (l.tipo !== 'transferencia' && base.contas.find((c) => c.id === l.conta_id)?.tipo === 'cartao') {
+      const r = faturaDaImportacao({
+        importacao: importacaoDoItem(item, base.importacoes), cartaoId: l.conta_id, dataCompra: l.data_competencia,
+        faturas: base.faturas, parametros: base.parametros, hoje: this.estado.hoje,
+      });
+      if (r?.nova) {
+        this.mudarBase((b) => ({ faturas: [...b.faturas, r.fatura] }));
+        await this.escrever(() => this.repo!.inserir('Faturas', [r.fatura as unknown as Registro]));
+      }
+      faturaId = r?.fatura.id ?? null;
+    }
     const salvo = await this.lancar(l, { faturaId, regraId: previaCaixa(item, this.contextoCaixa()).regraId });
     await this.atualizarCaixa([{ id: item.id, status: 'aceito', lancamento_id: salvo.id }]);
     if (salvo.parcela_num) await this.completarParcelas();
+    if (!tag) await this.religarPagamentos(); // no aceite automático, só depois de todos
     return salvo;
   }
 
@@ -1107,18 +1136,15 @@ export class App {
       }
       const conta = base.contas.find((c) => c.id === l.conta_id);
       if (conta?.tipo === 'cartao') {
-        const imp = importacaoDoItem(item, base.importacoes);
-        let f = faturas.find((x) => x.id === imp?.fatura_id);
-        if (!f) {
-          const ciclo = cicloDaCompra(conta.id, l.data_competencia, base.parametros);
-          if (ciclo) {
-            const r = obterFatura(faturas, conta.id, ciclo, this.estado.hoje);
-            f = r.fatura;
-            if (r.nova) {
-              faturas = [...faturas, f];
-              faturasNovas.push(f);
-            }
-          }
+        const ciclo = cicloDaCompra(conta.id, l.data_competencia, base.parametros);
+        const r = faturaDaImportacao({
+          importacao: importacaoDoItem(item, base.importacoes), cartaoId: conta.id, dataCompra: l.data_competencia,
+          faturas, parametros: base.parametros, hoje: this.estado.hoje,
+        }) ?? (ciclo ? obterFatura(faturas, conta.id, ciclo, this.estado.hoje) : null);
+        const f = r?.fatura;
+        if (r?.nova) {
+          faturas = [...faturas, r.fatura];
+          faturasNovas.push(r.fatura);
         }
         // Compra avulsa (sem fatura que confirme) continua prevista (D99).
         if (f) l = { ...l, fatura_id: f.id, data_caixa: f.data_vencimento, status: l.status === 'previsto' ? 'previsto' : f.status === 'paga' ? 'realizado' : 'agendado' };
@@ -1138,6 +1164,7 @@ export class App {
       // Transferência sem a outra conta não entra: fica na lista para o usuário completar.
       if (await this.aceitarCaixa(t).then(() => true, () => false)) transfOk++;
     }
+    await this.religarPagamentos();
     return lote.length + transfOk;
   }
 

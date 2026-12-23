@@ -1,4 +1,4 @@
-import { diasNoMes, diffDias, montarData, partesData } from './dates';
+import { diasNoMes, diffDias, montarData, partesData, somarDias } from './dates';
 import { novoId } from './ids';
 import { lerParametroNumero } from './parametros';
 import type { Conta, DataISO, Lancamento, Parametro, Pessoa, RegistroGenerico } from './types';
@@ -253,6 +253,105 @@ export function faturaParaPagamento(
   if (perto.length === 1) return { fatura: perto[0], forte: false };
   const porVencimento = [...perto].sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento));
   return porVencimento[0] ? { fatura: porVencimento[0], forte: false } : null;
+}
+
+/**
+ * Fatura de uma importação já registrada: pela ligação gravada ou, sem ela,
+ * pelo nome do arquivo ("2026-11 – Fatura – Cartão X" → a que vence em
+ * 2026-11). Assim a compra do dia do fechamento fica na fatura em que veio.
+ * Sem nenhum dos dois, `null` (quem chama usa a data da compra).
+ */
+export function faturaDaImportacao(p: {
+  importacao: RegistroGenerico | undefined;
+  cartaoId: string;
+  dataCompra: DataISO;
+  faturas: Fatura[];
+  parametros: Parametro[];
+  hoje: DataISO;
+  agoraISO?: string;
+}): { fatura: Fatura; nova: boolean } | null {
+  const doCartao = p.faturas.filter((f) => !f.excluido && f.cartao_id === p.cartaoId);
+  const ligada = p.importacao?.fatura_id ? doCartao.find((f) => f.id === p.importacao!.fatura_id) : undefined;
+  if (ligada) return { fatura: ligada, nova: false };
+  const competencia = String(p.importacao?.nome_arquivo ?? '').match(/^(\d{4}-\d{2})\s*[–-]\s*Fatura/i)?.[1];
+  if (!competencia) return null;
+  const existente = doCartao.find((f) => f.competencia === competencia);
+  if (existente) return { fatura: existente, nova: false };
+  const ciclo = [-1, 0, 1, 2]
+    .map((d) => cicloDaCompra(p.cartaoId, p.dataCompra, p.parametros, d))
+    .find((c) => c?.competencia === competencia);
+  return ciclo ? obterFatura(p.faturas, p.cartaoId, ciclo, p.hoje, p.agoraISO) : null;
+}
+
+/** Combinações de 2 ou 3 pagamentos cuja soma fica a até `folga` centavos de `alvo`. */
+function combinacoes(pagamentos: Lancamento[], alvo: number, folga: number): Lancamento[][] {
+  const c = pagamentos.map((l) => Math.round(l.valor * 100));
+  const bate = (soma: number) => Math.abs(soma - alvo) <= folga;
+  const r: Lancamento[][] = [];
+  for (let i = 0; i < c.length; i++) {
+    for (let j = i + 1; j < c.length; j++) {
+      if (bate(c[i] + c[j])) r.push([pagamentos[i], pagamentos[j]]);
+      for (let k = j + 1; k < c.length; k++) {
+        if (bate(c[i] + c[j] + c[k])) r.push([pagamentos[i], pagamentos[j], pagamentos[k]]);
+      }
+    }
+  }
+  return r;
+}
+
+/**
+ * Pagamentos que ficaram sem fatura (D118): entraram antes de a fatura existir
+ * ou foram feitos em partes, longe do vencimento. Olha cada fatura fechada e
+ * ainda não paga e liga os pagamentos soltos só quando a conta fecha:
+ * - um pagamento que cobre o que falta (±1% a até 10 dias do vencimento; mais longe,
+ *   valor quase exato), se não servir melhor a outra fatura; ou
+ * - a ÚNICA combinação de 2 ou 3 que soma o que falta (quase exato).
+ * Na dúvida não liga nada. Devolve só os lançamentos alterados; quem chama
+ * refaz a situação das faturas.
+ */
+export function religarPagamentos(p: {
+  faturas: Fatura[];
+  lancamentos: Lancamento[];
+  hoje: DataISO;
+  agoraISO?: string;
+}): Lancamento[] {
+  const agora = p.agoraISO ?? new Date().toISOString();
+  const existentes = new Set(p.faturas.filter((f) => !f.excluido).map((f) => f.id));
+  let soltos = p.lancamentos.filter(
+    (l) => l.tipo === 'transferencia' && l.status === 'realizado' && !l.excluido && l.conta_destino_id && !(l.fatura_id && existentes.has(l.fatura_id)),
+  );
+  if (!soltos.length) return [];
+  const ligados: Lancamento[] = [];
+  const pendentes = p.faturas
+    .filter((f) => !f.excluido && f.status !== 'paga' && p.hoje >= f.data_fechamento)
+    .sort((a, b) => a.data_vencimento.localeCompare(b.data_vencimento));
+  const faltaDe = new Map(
+    pendentes.map((f) => [f.id, Math.round((totalFatura(f, p.lancamentos).total - pagamentosDaFatura(f, p.lancamentos)) * 100)]),
+  );
+  const distancia = (l: Lancamento, f: Fatura) => Math.abs(diffDias(l.data_caixa, f.data_vencimento));
+  // Quase exato: até R$ 1,00 (nunca mais que 1%) ou 0,2% em faturas grandes.
+  const folgaExata = (falta: number) => Math.max(Math.min(100, falta * 0.01), falta * 0.002);
+  const cobre = (l: Lancamento, f: Fatura) => {
+    const falta = faltaDe.get(f.id)!;
+    const folga = distancia(l, f) <= 10 ? falta * 0.01 : folgaExata(falta);
+    return falta > 0 && Math.abs(Math.round(l.valor * 100) - falta) <= folga;
+  };
+  for (const f of pendentes) {
+    const falta = faltaDe.get(f.id)!;
+    if (falta <= 0) continue;
+    const de = somarDias(f.data_fechamento, -31);
+    const ate = somarDias(f.data_vencimento, 45);
+    const perto = soltos.filter((l) => l.conta_destino_id === f.cartao_id && l.data_caixa >= de && l.data_caixa <= ate);
+    const unico = perto
+      .filter((l) => cobre(l, f) && !pendentes.some((o) => o.cartao_id === f.cartao_id && distancia(l, o) < distancia(l, f) && cobre(l, o)))
+      .sort((x, y) => distancia(x, f) - distancia(y, f))[0];
+    const somas = unico ? [] : combinacoes(perto, falta, folgaExata(falta));
+    const escolhidos = unico ? [unico] : somas.length === 1 ? somas[0] : [];
+    if (!escolhidos.length) continue;
+    ligados.push(...escolhidos.map((l) => ({ ...l, fatura_id: f.id, atualizado_em: agora })));
+    soltos = soltos.filter((l) => !escolhidos.includes(l));
+  }
+  return ligados;
 }
 
 /**

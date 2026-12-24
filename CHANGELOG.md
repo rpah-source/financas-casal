@@ -1,5 +1,10 @@
 # Changelog
 
+## Saldo não perde lançamentos em silêncio — 24/12/2026
+- Um erro na linha de uma **importação** (aba Importacoes) escondia todos os lançamentos dela, e o saldo ficava errado sem aviso. Agora eles continuam contando.
+- Se algum lançamento da planilha não puder ser lido, a tela **Semana** avisa logo acima dos saldos e leva para Ajustes.
+- Teste no celular: abra a **Semana** e confira os saldos. Se não houver aviso acima deles, todos os lançamentos foram lidos.
+
 ## Fatura paga não fica mais como aberta — 23/12/2026
 - **Pagamento lançado antes da fatura:** quando a fatura chega depois, o app liga os dois sozinho e ela vira paga.
 - **Fatura paga em partes** (ex.: uma parte bem antes do vencimento e o resto no dia): o app junta os pagamentos quando a soma fecha com o total. Se houver mais de uma combinação possível, ele não escolhe por você.

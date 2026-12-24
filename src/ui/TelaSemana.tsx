@@ -58,6 +58,9 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
 
   const pendencias = previstosVencidos(base.lancamentos, hoje, janela).length + base.caixaEntrada.filter((c) => (c.status ?? 'novo') === 'novo').length;
 
+  // Lançamentos que não puderam ser lidos ficam fora dos saldos: avisar aqui, não só em Ajustes (D120).
+  const naoLidos = base.problemas.filter((p) => p.aba === 'Lancamentos').length;
+
   const ativas = base.contas.filter((c) => c.ativa !== false && !c.excluido).sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
   const { ano, mes } = partesData(hoje);
   const fimDoMes = montarData(ano, mes, diasNoMes(ano, mes));
@@ -163,6 +166,15 @@ export function TelaSemana({ irPara }: { irPara: (aba: 'ajustes' | 'revisar' | '
       )}
 
       {/* 4. Saldos */}
+      {naoLidos > 0 && (
+        <button type="button" class="aviso-pendencias" onClick={() => irPara('ajustes')}>
+          <span>
+            {naoLidos === 1 ? '1 lançamento da planilha não foi lido e está' : `${naoLidos} lançamentos da planilha não foram lidos e estão`} fora dos saldos.
+            Veja em Ajustes › Linhas com problema
+          </span>
+          <span aria-hidden="true">›</span>
+        </button>
+      )}
       <div class="grade-saldos">
         {ativas.filter((c) => c.tipo === 'prepago').map((c) => {
           const saldo = saldoConta(c, base.lancamentos, hoje);

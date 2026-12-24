@@ -33,6 +33,8 @@ export interface Coluna {
   /** Para `ref`: a aba referenciada (aceita id ou nome exato do registro). */
   ref?: NomeAba;
   obrigatorio?: boolean;
+  /** Para `ref`: só informa a origem. Se não for encontrada, a linha continua valendo (D120). */
+  informativa?: boolean;
   /** Valor aplicado quando a célula vem vazia. */
   padrao?: string | number | boolean;
   /** Sinônimos aceitos em enums (ex.: "pendente" → "novo"). */
@@ -83,7 +85,7 @@ export const ABAS: Aba[] = [
       e('quem', ENUMS.quem, { padrao: 'casal' }), r('fatura_id', 'Faturas'), r('parcelamento_id', 'Parcelamentos'),
       n('parcela_num'), n('parcela_total'), r('recorrencia_id', 'Recorrencias'), r('divida_id', 'Dividas'),
       t('projeto_area'), t('projeto_id'), t('tags'), t('docs'), e('origem', ENUMS.origem, { padrao: 'manual' }),
-      r('importacao_id', 'Importacoes'), t('chave_dedupe'), b('conciliado'), b('excluir_da_analise'),
+      r('importacao_id', 'Importacoes', { informativa: true }), t('chave_dedupe'), b('conciliado'), b('excluir_da_analise'),
       e('sinal', ENUMS.sinal), t('observacao'), ...meta(),
     ],
   },

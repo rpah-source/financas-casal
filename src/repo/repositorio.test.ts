@@ -74,6 +74,18 @@ describe('Repositório sobre a planilha', () => {
     expect(fonte.abas.Lancamentos![2]).toEqual(['lan_ruim', '20', '35/13/2026', 'cta_a']);
   });
 
+  it('importação com problema não esconde os lançamentos dela (D120)', async () => {
+    const fonte = planilhaMinima();
+    fonte.abas.Importacoes = [['id', 'tipo_arquivo'], ['imp_1', 'formato novo']];
+    fonte.abas.Lancamentos = [
+      ['id', 'valor', 'data_competencia', 'conta_id', 'importacao_id'],
+      ['lan_1', '10', '2026-11-18', 'cta_a', 'imp_1'],
+    ];
+    const base = await new RepositorioPlanilha(fonte, () => AGORA).carregar(HOJE);
+    expect(base.lancamentos[0]).toMatchObject({ id: 'lan_1', importacao_id: 'imp_1' });
+    expect(base.problemas.map((p) => p.aba)).toEqual(['Importacoes']);
+  });
+
   it('gera id e criado_em para linhas escritas sem eles e grava de volta', async () => {
     const fonte = planilhaMinima();
     fonte.abas.Lancamentos = [

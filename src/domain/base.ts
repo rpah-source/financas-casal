@@ -65,6 +65,7 @@ export function montarBase(lidas: Partial<Record<NomeAba, AbaLida>>, hoje: strin
           const valor = linha.registro[col.nome];
           if (valor === null || valor === '') continue;
           const resolvido = resolverRef(String(valor), validas.get(col.ref!)!, COLUNA_NOME[col.ref!]);
+          if (col.informativa && !resolvido) continue; // o dinheiro da linha não pode sumir por causa disso (D120)
           if (resolvido === undefined) throw new ErroLinha(`"${col.nome}": não encontrei "${valor}" na aba ${col.ref}`);
           if (resolvido === null) throw new ErroLinha(`"${col.nome}": há mais de um registro chamado "${valor}" na aba ${col.ref}`);
           if (resolvido !== valor) {
